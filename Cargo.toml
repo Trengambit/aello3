@@ -1,0 +1,29 @@
+[package]
+name = "aello"
+version = "0.3.36"
+edition = "2021"
+description = "Isolated Claude Code environments — like venvs, but for AI agents"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Trengambit/aello3"
+homepage = "https://aello.8thfloorhq.com"
+
+[[bin]]
+name = "aello"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+clap_complete = "4"
+directories = "6"
+# unstable-rendered-line-info: Paragraph::line_count, to open the resume picker's messages at their end.
+ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
+serde = { version = "1", features = ["derive"] }
+# preserve_order: settings.json / .claude.json are rewritten in place; keep their key order.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+toml = "1"
+ureq = { version = "3", features = ["json"] }
+
+[dev-dependencies]
+tempfile = "3"

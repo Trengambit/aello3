@@ -1,0 +1,240 @@
+//! `aello archive` and `unarchive`: retire an env without losing it, and bring
+//! it back. Everything that is not rebuildable moves to
+//! `~/archive/aello-envs/<name>/`:
+//!
+//! - `env/`: the env dir (sessions, transcripts, memory, settings)
+//! - `mirror/`: a copy of the mirror; the original stays where git tracks it
+//! - `contextdb-<project>/<name>/`: the env's transcript archive
+//! - `<name>.HANDOFF.md`, `<name>.NOTE.md`: the root notes, moved
+//! - `blueprint.toml`: the blueprint as config.toml had it
+//! - `ORIGIN`: `project=<dir>  repo=<url>  retired=<date>` on one line
+//!
+//! `unarchive` also reads a hand-made archive (`blueprint.toml` in `mirror/`,
+//! a bare `project=` name).
+
+use crate::config::{self, Blueprint, MirrorBlueprint};
+use crate::{notes, place, util};
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+
+pub fn dir() -> Result<PathBuf> {
+    if let Some(d) = std::env::var_os("AELLO_ARCHIVE_DIR").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(d));
+    }
+    Ok(config::home_dir().context("could not determine the home directory")?.join("archive").join("aello-envs"))
+}
+
+/// `ORIGIN` as key=value pairs. Two spaces part them, so a path may hold one.
+fn origin(dest: &Path) -> Vec<(String, String)> {
+    std::fs::read_to_string(dest.join("ORIGIN"))
+        .unwrap_or_default()
+        .split("  ")
+        .filter_map(|kv| kv.trim().split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+        .collect()
+}
+
+fn origin_value(dest: &Path, key: &str) -> Option<String> {
+    origin(dest).into_iter().find(|(k, _)| k == key).map(|(_, v)| v)
+}
+
+/// `aello archive` with no name: one line per archived env.
+pub fn list() -> Result<()> {
+    let root = dir()?;
+    let mut rows: Vec<(String, String, String)> = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| {
+            let d = e.path();
+            let get = |k| origin_value(&d, k).unwrap_or_else(|| "-".into());
+            (e.file_name().to_string_lossy().into_owned(), get("retired"), get("project"))
+        })
+        .collect();
+    if rows.is_empty() {
+        println!("Nothing archived in {}.", root.display());
+        return Ok(());
+    }
+    rows.sort();
+    let w = rows.iter().map(|r| r.0.len()).max().unwrap_or(0);
+    for (name, retired, project) in rows {
+        println!("{name:<w$}  retired {retired:<10}  {project}");
+    }
+    println!("\nIn {}. Bring one back with: aello unarchive <name> [--project DIR]", root.display());
+    Ok(())
+}
+
+pub fn archive(name: &str, project: Option<PathBuf>, yes: bool) -> Result<()> {
+    let mut cfg = config::load()?;
+    let bp = cfg.find(name).with_context(|| crate::no_blueprint(&cfg, name))?.clone();
+    config::validate_stored_name(&bp.name)?;
+    let here = std::env::current_dir()?;
+    let project = match project {
+        Some(p) if !place::env_dir(&p, &bp.name).is_dir() => bail!("'{}' is not placed in {}", bp.name, p.display()),
+        Some(p) => Some(config::project_path(&p)?),
+        None => match notes::placements(&bp.name, &here).as_slice() {
+            [] => None,
+            [one] => Some(one.clone()),
+            many => bail!(
+                "'{name}' is placed in several projects — pass --project with one of:\n  {}",
+                many.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n  ")
+            ),
+        },
+    };
+    let dest = dir()?.join(&bp.name);
+    if dest.exists() {
+        bail!("{} already exists — an env of that name is archived; unarchive or move it first", dest.display());
+    }
+    let what = project.as_ref().map_or(String::new(), |p| format!(" and move its env from {}", p.display()));
+    if !yes && !util::confirm(&format!("Archive '{}'{what} to {}?", bp.name, dest.display())) {
+        println!("Cancelled.");
+        return Ok(());
+    }
+
+    std::fs::create_dir_all(&dest)?;
+    std::fs::write(dest.join("blueprint.toml"), toml::to_string(&bp)?)?;
+    let mut repo = "-".to_string();
+    if let Some(p) = &project {
+        let env = place::env_dir(p, &bp.name);
+        if env.exists() {
+            config::move_tree(&env, &dest.join("env")).with_context(|| format!("could not move {}", env.display()))?;
+            println!("Moved {} to env/", env.display());
+        }
+        let mirror = place::mirror_dir(p, &bp.name, bp.mirror_root.as_deref());
+        if mirror.exists() {
+            place::merge(&mirror, &dest.join("mirror"))?;
+            println!(
+                "Copied the mirror; {} is left where git tracks it — `git rm -r` it, or `aello pull` recreates the blueprint.",
+                mirror.display()
+            );
+        }
+        for suffix in ["HANDOFF.md", "NOTE.md"] {
+            let note = p.join(format!("{}.{suffix}", bp.name));
+            let to = dest.join(note.file_name().unwrap());
+            if note.exists() && std::fs::rename(&note, &to).is_err() {
+                // Another filesystem: copy, then remove the original.
+                std::fs::copy(&note, &to)?;
+                std::fs::remove_file(&note)?;
+            }
+        }
+        let proj = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let db = cfg.contextdb_dir().join(&proj).join(&bp.name);
+        if db.exists() {
+            config::move_tree(&db, &dest.join(format!("contextdb-{proj}")).join(&bp.name))?;
+            println!("Moved the transcript archive {}", db.display());
+        }
+        if let Ok(out) = std::process::Command::new("git").arg("-C").arg(p).args(["remote", "get-url", "origin"]).output() {
+            let url = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if out.status.success() && !url.is_empty() {
+                repo = url;
+            }
+        }
+    }
+    let project_field = project.as_ref().map_or("-".to_string(), |p| p.display().to_string());
+    let date = &util::format_utc(std::time::SystemTime::now())[..10];
+    std::fs::write(dest.join("ORIGIN"), format!("project={project_field}  repo={repo}  retired={date}\n"))?;
+
+    cfg.blueprints.retain(|b| b.name != bp.name);
+    config::save(&cfg)?;
+    notes::forget_placements(&bp.name);
+    println!("Archived '{}' to {}.", bp.name, dest.display());
+    Ok(())
+}
+
+pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
+    let root = dir()?;
+    let found = std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|n| n.eq_ignore_ascii_case(name));
+    let Some(name) = found else { bail!("nothing named '{name}' in {} — `aello archive` lists it", root.display()) };
+    config::validate_name(&name).with_context(|| format!("rename {} first", root.join(&name).display()))?;
+    let dest = root.join(&name);
+    let mut cfg = config::load()?;
+    if let Some(other) = cfg.find_name_conflict(&name) {
+        bail!("blueprint '{other}' exists — remove or rename it before unarchiving '{name}'");
+    }
+    let mut bp = match std::fs::read_to_string(dest.join("blueprint.toml")) {
+        Ok(t) => toml::from_str::<Blueprint>(&t).context("blueprint.toml in the archive is not valid")?,
+        Err(_) => {
+            let t = std::fs::read_to_string(dest.join("mirror").join("blueprint.toml"))
+                .with_context(|| format!("{} has no blueprint.toml — add the blueprint by hand with aello add", dest.display()))?;
+            let mb: MirrorBlueprint = toml::from_str(&t).context("mirror/blueprint.toml in the archive is not valid")?;
+            Blueprint {
+                name: name.clone(),
+                model: config::validate_model(&mb.model)?,
+                agent: "claude".into(),
+                // A mirror never holds a path: one there would read any local file as the persona.
+                claude_md: mb.claude_md.map(|c| if matches!(c.as_str(), "coder" | "none" | "custom") { c } else { "custom".into() }),
+                role: mb.role,
+                effort: config::validate_effort(&mb.effort)?,
+                mirror_root: None,
+            }
+        }
+    };
+    // A renamed archive dir names the blueprint it brings back; its files still carry the old name.
+    let old = std::mem::replace(&mut bp.name, name.clone());
+    config::validate_stored_name(&old).context("blueprint.toml in the archive is not valid")?;
+    let project = match project {
+        Some(p) => config::project_path(&p)?,
+        None => match origin_value(&dest, "project").map(PathBuf::from) {
+            Some(p) if p.is_absolute() && p.is_dir() => p,
+            other => bail!(
+                "where should '{name}' go? Pass --project <dir>{}",
+                match (other, origin_value(&dest, "clone")) {
+                    (_, Some(clone)) => format!(" (it came from {clone})"),
+                    (Some(p), None) => format!(" ({} no longer exists)", p.display()),
+                    _ => String::new(),
+                }
+            ),
+        },
+    };
+    let env = place::env_dir(&project, &name);
+    if env.exists() {
+        bail!("{} exists — move it away before unarchiving into it", env.display());
+    }
+
+    if dest.join("env").exists() {
+        config::move_tree(&dest.join("env"), &env)?;
+        println!("Moved env/ to {}", env.display());
+    }
+    let mirror = place::mirror_dir(&project, &name, bp.mirror_root.as_deref());
+    if dest.join("mirror").exists() {
+        if mirror.exists() {
+            // `archive` left the project's mirror in place, so it is the same or newer.
+            std::fs::remove_dir_all(dest.join("mirror"))?;
+        } else {
+            config::move_tree(&dest.join("mirror"), &mirror)?;
+            println!("Moved mirror/ to {}", mirror.display());
+        }
+    }
+    for suffix in ["HANDOFF.md", "NOTE.md"] {
+        let (from, to) = (dest.join(format!("{old}.{suffix}")), project.join(format!("{name}.{suffix}")));
+        if from.exists() && !to.exists() && std::fs::rename(&from, &to).is_err() {
+            std::fs::copy(&from, &to)?;
+            std::fs::remove_file(&from)?;
+        }
+    }
+    let proj = project.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    for e in std::fs::read_dir(&dest)?.flatten() {
+        let db = e.path().join(&old);
+        if e.file_name().to_string_lossy().starts_with("contextdb-") && db.is_dir() {
+            config::move_tree(&db, &cfg.contextdb_dir().join(&proj).join(&name))?;
+            let _ = std::fs::remove_dir(e.path());
+            println!("Moved the transcript archive back");
+        }
+    }
+
+    cfg.blueprints.push(bp);
+    config::save(&cfg)?;
+    notes::record_placement(&name, &project);
+    let _ = std::fs::remove_file(dest.join("blueprint.toml"));
+    let _ = std::fs::remove_file(dest.join("ORIGIN"));
+    if std::fs::remove_dir(&dest).is_err() {
+        println!("Left {}: what is still in it already existed at the destination.", dest.display());
+    }
+    println!("Unarchived '{name}' into {}. aello run {name} there starts it.", project.display());
+    Ok(())
+}

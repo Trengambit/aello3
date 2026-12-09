@@ -1,0 +1,4 @@
+# The C runtime linked in, so aello.exe runs on a Windows without the VC++
+# redistributable (VCRUNTIME140.dll is not part of Windows).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

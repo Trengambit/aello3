@@ -1,0 +1,141 @@
+name: version
+
+# Every push to main: test, bump the patch in VERSION (unless VERSION was set by
+# hand to a version with no tag yet), copy it into Cargo.toml and Cargo.lock, head the
+# CHANGELOG's Unreleased section with it, commit that back
+# with [skip ci], build the four binaries and publish them as `vX.Y.Z`, marked
+# Latest, which `aello update` reads and install.sh downloads from. Bump
+# minor/major by hand in VERSION.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One release run at a time: a second push waits instead of bumping into the first one's draft.
+concurrency:
+  group: version
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+
+  # Windows is a release target, so the suite runs there too. Path separators,
+  # CRLF and the python/python3 name are the bugs only this job finds.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test
+
+  bump:
+    needs: [test, test-windows]
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.bump.outputs.version }}
+      sha: ${{ steps.bump.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+      - id: bump
+        run: |
+          cur=$(cat VERSION)
+          if git rev-parse -q --verify "refs/tags/v$cur" >/dev/null; then
+            IFS=. read -r MA MI PA <<< "$cur"
+            new="$MA.$MI.$((PA + 1))"
+          else
+            new="$cur"
+          fi
+          echo "$new" > VERSION
+          sed -i -E "0,/^version = .*/s//version = \"$new\"/" Cargo.toml
+          sed -i -E "/^name = \"aello\"$/{n;s/^version = .*/version = \"$new\"/}" Cargo.lock
+          # Head the shipped changes with their version; /sync keeps writing under Unreleased.
+          if [ -f CHANGELOG.md ] && awk '/^## \[Unreleased\]/{f=1;next} f&&/^## /{exit} f&&/^- /{found=1;exit} END{exit !found}' CHANGELOG.md; then
+            # A rerun after a failed release reuses $new: its heading from that run goes, its entries join this one.
+            sed -i "/^## \[$new\] /{N;d}" CHANGELOG.md
+            sed -i "0,/^## \[Unreleased\]$/s//## [Unreleased]\n\n## [$new] — $(date -u +%F)/" CHANGELOG.md
+          fi
+          if ! git diff --quiet; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git commit -am "release: v$new [skip ci]"
+            git push origin main
+          fi
+          echo "version=$new" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          # The builds upload into this draft; the release job publishes it.
+          notes="aello v$new — build $(git rev-parse HEAD)"
+          gh release view "v$new" >/dev/null 2>&1 \
+            || gh release create "v$new" --draft --title "v$new" --notes "$notes" --target "$(git rev-parse HEAD)"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  build:
+    needs: bump
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          # musl, linked statically: a glibc build needs the runner's glibc 2.34+.
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, asset: aello-x86_64-linux }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, asset: aello-x86_64-windows.exe }
+          - { os: macos-latest, target: aarch64-apple-darwin, asset: aello-aarch64-macos }
+          - { os: macos-latest, target: x86_64-apple-darwin, asset: aello-x86_64-macos }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.bump.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+      # musl-gcc, for ring's C code.
+      - if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --target ${{ matrix.target }}
+      - shell: bash
+        run: |
+          src="target/${{ matrix.target }}/release/aello"
+          [ -f "$src.exe" ] && src="$src.exe"
+          cp "$src" "${{ matrix.asset }}"
+      # Straight onto the draft release: Actions artifact storage has a per-account
+      # quota, and when it filled up on 2026-10-22 no release could publish.
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "v${{ needs.bump.outputs.version }}" "${{ matrix.asset }}" --clobber
+
+  release:
+    needs: [bump, build]
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.bump.outputs.version }}
+        run: |
+          gh release download "v$VERSION" --dir dist --pattern 'aello-*'
+          (cd dist && sha256sum aello-* > SHA256SUMS && cat SHA256SUMS)
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.bump.outputs.version }}
+          SHA: ${{ needs.bump.outputs.sha }}
+        run: |
+          gh release upload "v$VERSION" dist/SHA256SUMS --clobber
+          # --target: a rerun reuses the failed run's draft, which still points at that run's commit.
+          gh release edit "v$VERSION" --draft=false --latest --target "$SHA"

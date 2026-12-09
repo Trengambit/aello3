@@ -1,0 +1,42 @@
+name: version
+
+# Auto-bump the patch in VERSION on every push to main, then commit it back with
+# [skip ci] so the bump commit does not re-trigger this workflow (GITHUB_TOKEN
+# pushes never do). Seeded by aello — stack-agnostic; VERSION is a plain x.y.z
+# file. If CHANGELOG.md has entries under `## [Unreleased]`, they are headed with
+# the new version too. Bump minor/major by hand in VERSION for bigger releases.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One run at a time: a second push waits instead of racing the first one's push.
+concurrency:
+  group: version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: bump patch in VERSION
+        run: |
+          cur=$(cat VERSION 2>/dev/null || echo 0.0.0)
+          IFS=. read -r MA MI PA <<< "$cur"
+          new="$MA.$MI.$((PA + 1))"
+          echo "$new" > VERSION
+          echo "bumped $cur -> $new"
+          # Head the shipped changes with their version; /sync keeps writing under Unreleased.
+          if [ -f CHANGELOG.md ] && awk '/^## \[Unreleased\]/{f=1;next} f&&/^## /{exit} f&&/^- /{found=1;exit} END{exit !found}' CHANGELOG.md; then
+            sed -i "0,/^## \[Unreleased\]$/s//## [Unreleased]\n\n## [$new] — $(date -u +%F)/" CHANGELOG.md
+          fi
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit -am "release: v$new [skip ci]"
+          git push origin main

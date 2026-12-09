@@ -1,0 +1,6 @@
+.claude-env-*
+.cline-env-*
+/target
+*.HANDOFF.md
+*.NOTE.md
+claude-internal/
