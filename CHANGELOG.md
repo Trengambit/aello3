@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.36] — 2026-12-09
+
 - The first public version, from https://github.com/Trengambit/aello3, with
   its site at https://aello.8thfloorhq.com. The licences name Trengambit.
 - install.sh needs only curl: it downloads from the release marked Latest, no
