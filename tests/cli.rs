@@ -661,7 +661,8 @@ fn pull_stops_on_a_repo_git_refuses() {
     std::fs::create_dir_all(cwd.path().join("claude-internal/m")).unwrap();
     std::fs::write(cwd.path().join("claude-internal/m/blueprint.toml"), "model = \"opus\"\n").unwrap();
     let out = cli.err(cwd.path(), &["pull"]);
-    assert!(out.contains("not a git repository") && !out.contains("no upstream"), "{out}");
+    // aello's own words: git's differ from version to version.
+    assert!(out.contains("git cannot read") && !out.contains("no upstream"), "{out}");
     assert!(!cwd.path().join(".claude-env-m").exists());
 }
 
