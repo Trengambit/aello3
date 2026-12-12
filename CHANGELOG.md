@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.37] — 2026-12-12
+
 - README: an existing install is upgraded with `aello update`, which replaces
   the binary where it is; the install lines would add a second copy.
 
