@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.38] — 2026-12-12
+
 - A project folder that was moved keeps its env's memory and sessions: Claude
   Code files them under the project's path, so the first `aello run` at the
   new place started with seeded memory and no sessions to resume. That run now
