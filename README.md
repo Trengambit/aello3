@@ -45,6 +45,9 @@ Add that folder to your PATH once, then open a new terminal:
 [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:USERPROFILE\.local\bin", 'User')
 ```
 
+Already installed somewhere else? Run `aello update` instead: it replaces the
+binary where it is, where these lines would add a second copy beside it.
+
 ## First run
 
 ```sh

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- README: an existing install is upgraded with `aello update`, which replaces
+  the binary where it is; the install lines would add a second copy.
+
 ## [0.3.36] — 2026-12-09
 
 - The first public version, from https://github.com/Trengambit/aello3, with
