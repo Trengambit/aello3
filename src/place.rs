@@ -123,6 +123,42 @@ pub fn resolve_persona(spec: &str) -> Result<Option<String>> {
     }
 }
 
+/// Claude Code files an env's memory and sessions under the project's path,
+/// so a project that was moved would start empty beside its own history. The
+/// registry knows where the env has run: when one such place no longer holds
+/// the env and its folder is here, that folder becomes this path's. A path
+/// that already has a folder keeps it, and two candidates are only named.
+fn follow_move(env: &Path, project: &Path, name: &str) -> Result<()> {
+    let projects = env.join("projects");
+    let here = projects.join(encode_project_path(project));
+    if here.exists() || !projects.is_dir() {
+        return Ok(());
+    }
+    let mut from: Vec<(String, PathBuf)> = crate::notes::former_placements(name)
+        .into_iter()
+        .map(|p| (encode_project_path(&p), p))
+        .filter(|(enc, _)| projects.join(enc).is_dir())
+        .collect();
+    from.sort();
+    from.dedup_by(|a, b| a.0 == b.0);
+    match from.as_slice() {
+        [] => {}
+        [(enc, was)] => {
+            std::fs::rename(projects.join(enc), &here)
+                .with_context(|| format!("could not rename {} to {}", projects.join(enc).display(), here.display()))?;
+            eprintln!("'{name}' moved here from {}: its memory and sessions came along.", was.display());
+        }
+        many => {
+            eprintln!("note: '{name}' has memory and sessions from {} earlier places of this project, so none was taken:", many.len());
+            for (enc, _) in many {
+                eprintln!("  {}", projects.join(enc).display());
+            }
+            eprintln!("  rename the one you want to {}", here.display());
+        }
+    }
+    Ok(())
+}
+
 pub fn load_instance(env: &Path) -> Option<Instance> {
     toml::from_str(&std::fs::read_to_string(env.join(".aello.toml")).ok()?).ok()
 }
@@ -149,6 +185,9 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     let fresh = !env.exists();
     if fresh && role.git() {
         restore_into_new_env(project, &env, &inst.name, mirror_root)?;
+    }
+    if !fresh {
+        follow_move(&env, project, &inst.name)?;
     }
     std::fs::create_dir_all(&env).context("could not create env dir")?;
     std::fs::write(env.join(".aello.toml"), toml::to_string_pretty(inst)?)?;

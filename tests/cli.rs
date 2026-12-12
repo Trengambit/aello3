@@ -775,6 +775,58 @@ fn headless_run_reports_what_it_took_from_the_mirror_on_stderr() {
     assert!(err.contains("Taken from") && err.contains("newnote.md"), "{err}");
 }
 
+/// Claude Code's name for `p` under an env's `projects/`.
+#[cfg(unix)]
+fn encoded(p: &Path) -> String {
+    spelled(p).to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn a_moved_project_keeps_its_memory_and_sessions() {
+    let cli = Cli::new();
+    let root = tempfile::tempdir().unwrap();
+    let (old, new) = (root.path().join("app"), root.path().join("sorted/app"));
+    std::fs::create_dir_all(&old).unwrap();
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(&old, &["add", "dev", "--model", "opus"]);
+    assert!(cli.run_claude(&old, &["run", "dev", "-p", "hi"], &path, "").status.success());
+    let was = encoded(&old);
+    let held = old.join(".claude-env-dev/projects").join(&was);
+    std::fs::write(held.join("memory/fact.md"), "learned").unwrap();
+    std::fs::write(held.join("0a1b.jsonl"), "{}\n").unwrap();
+
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    std::fs::rename(&old, &new).unwrap();
+    let out = cli.run_claude(&new, &["run", "dev", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && err.contains("moved here from"), "{err}");
+    let projects = new.join(".claude-env-dev/projects");
+    let now = projects.join(encoded(&new));
+    assert_eq!(std::fs::read_to_string(now.join("memory/fact.md")).unwrap(), "learned");
+    assert!(now.join("0a1b.jsonl").is_file() && !projects.join(&was).exists());
+    // Nothing is left to take on the next run.
+    let out = cli.run_claude(&new, &["run", "dev", "-p", "hi"], &path, "");
+    assert!(out.status.success() && !String::from_utf8_lossy(&out.stderr).contains("moved here from"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_copied_project_leaves_the_first_ones_memory_under_its_own_path() {
+    let cli = Cli::new();
+    let root = tempfile::tempdir().unwrap();
+    let (old, copy) = (root.path().join("app"), root.path().join("app2"));
+    std::fs::create_dir_all(&old).unwrap();
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(&old, &["add", "dev", "--model", "opus"]);
+    assert!(cli.run_claude(&old, &["run", "dev", "-p", "hi"], &path, "").status.success());
+    let was = encoded(&old);
+    assert!(Command::new("cp").arg("-r").arg(&old).arg(&copy).status().unwrap().success());
+    let out = cli.run_claude(&copy, &["run", "dev", "-p", "hi"], &path, "");
+    assert!(out.status.success() && !String::from_utf8_lossy(&out.stderr).contains("moved here from"));
+    assert!(copy.join(".claude-env-dev/projects").join(&was).is_dir());
+}
+
 #[cfg(unix)]
 #[test]
 fn run_places_the_env_and_passes_claudes_exit_code() {

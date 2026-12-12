@@ -82,6 +82,15 @@ blueprint points at a persona file that moved. Fix it with
 `aello edit <name> --claude-md coder|none|custom|<path>`. `aello run` refuses
 to start a silently persona-less env.
 
+**"'<name>' moved here from <path>: its memory and sessions came along."**
+Claude Code files an env's memory and sessions under the project's path, in
+`.claude-env-<name>/projects/<the path, every other character a dash>/`. After
+a project folder is moved, the next `aello run` there renames that folder to
+the new path. It does so when a place the env has run in no longer holds it
+and the new path has no folder yet; `placements.json` needs no edit. If the
+env was already run at the new place (or by an aello before 0.3.38), both
+folders exist: move the old one's files into the new one by hand.
+
 **My edit to a skill disappeared.** The four skills are rewritten on every
 run. Put an empty `.aello-keep` beside the `SKILL.md` you edited. If `/sync`
 already mirrored the generated version, your text is in git history.

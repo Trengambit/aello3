@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- A project folder that was moved keeps its env's memory and sessions: Claude
+  Code files them under the project's path, so the first `aello run` at the
+  new place started with seeded memory and no sessions to resume. That run now
+  renames the old path's folder to the new one and says so. A copy of a
+  project, or a path that already has a folder, is left as it is.
+
 ## [0.3.37] — 2026-12-12
 
 - README: an existing install is upgraded with `aello update`, which replaces

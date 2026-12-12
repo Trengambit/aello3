@@ -62,6 +62,11 @@ pub fn record_placement(name: &str, project: &Path) {
     save_registry(&reg);
 }
 
+/// Projects `name` was run in that no longer hold its env: where a moved project came from.
+pub fn former_placements(name: &str) -> Vec<PathBuf> {
+    load_registry().remove(name).unwrap_or_default().into_iter().filter(|p| !env_dir(p, name).is_dir()).collect()
+}
+
 /// `aello edit --rename`: the registry follows the blueprint's new name.
 pub fn rename_placements(old: &str, new: &str) {
     let mut reg = load_registry();
