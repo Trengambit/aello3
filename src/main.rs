@@ -388,8 +388,13 @@ fn edit(
         bail!("nothing to change — pass --rename, --model, --claude-md, --role, --effort or --mirror-dir");
     }
     // rename_everywhere would leave it there, and the next run would adopt it as this env's.
+    // With no mirror under the old name, another desk's rename already moved it: that one is this env's.
     if let (Some(new), Some(root)) = (&rename, &bp.mirror_root) {
-        if !new.eq_ignore_ascii_case(name) && place::mirror_dir(&std::env::current_dir()?, new, Some(root)).exists() {
+        let cwd = std::env::current_dir()?;
+        if !new.eq_ignore_ascii_case(name)
+            && place::mirror_dir(&cwd, new, Some(root)).exists()
+            && place::mirror_dir(&cwd, name, Some(root)).exists()
+        {
             bail!("a mirror for '{new}' already exists in {root} — move it away first, or pick another name");
         }
     }
@@ -418,6 +423,14 @@ fn rename_everywhere(old: &str, new: &str, mirror_root: Option<&str>) -> Result<
                 place::env_dir(&project, new).display()
             ),
         }
+    }
+    for away in notes::former_placements(old) {
+        eprintln!(
+            "note: {} ran '{old}' and holds no env dir now. If it comes back, move its {} to {} by hand before running '{new}' there.",
+            away.display(),
+            place::env_dir(&away, old).file_name().unwrap_or_default().to_string_lossy(),
+            place::env_dir(&away, new).file_name().unwrap_or_default().to_string_lossy()
+        );
     }
     notes::rename_placements(old, new);
     if let Some(root) = mirror_root {
@@ -642,6 +655,7 @@ fn mirror() -> Result<()> {
     if let (Some(root), Some(owner)) = (&inst.mirror_root, place::mirror_owner_elsewhere(project, &inst.name, inst.mirror_root.as_deref())) {
         bail!("{}", place::no_mirror_here(&inst.name, root, &owner));
     }
+    place::adopt_mirror(project, &env, &inst.name, inst.mirror_root.as_deref(), false)?;
     place::mirror(project, &env, &inst, true, inst.mirror_root.as_deref(), true)?;
     println!("Mirrored {} to {}", inst.name, place::mirror_dir(project, &inst.name, inst.mirror_root.as_deref()).display());
     Ok(())
@@ -723,6 +737,10 @@ fn restore(name: &str, project: Option<PathBuf>) -> Result<()> {
         bp = blueprint(&config::load()?, &cased)?;
     }
     let env = place::env_dir(&project, &bp.name);
+    // A moved project is still the owner it was: the move is followed before the owner is asked.
+    if env.is_dir() {
+        place::follow_move(&env, &project, &bp.name)?;
+    }
     if let (Some(root), Some(owner)) = (&bp.mirror_root, place::mirror_owner_elsewhere(&project, &bp.name, bp.mirror_root.as_deref())) {
         bail!("{}", place::no_mirror_here(&bp.name, root, &owner));
     }

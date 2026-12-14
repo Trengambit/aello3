@@ -961,6 +961,13 @@ fn an_external_mirror_is_the_first_projects_only() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("keeps no mirror here"));
     assert!(!root.path().join("dev/memory/b.md").exists());
 
+    // Moved again, and restored before it is run: still the owner.
+    let moved2 = a.path().join("moved2");
+    std::fs::rename(&moved, &moved2).unwrap();
+    let (ok, restored) = cli.run(&moved2, &["restore", "dev"]);
+    assert!(ok && restored.contains("moved here from") && !restored.contains("keeps no mirror"), "{restored}");
+    let moved = moved2;
+
     // Archiving the owner keeps a copy of its mirror; the owner is asked before its env leaves.
     let archived = cli.ok(&moved, &["archive", "dev", "--yes", "--project", moved.to_str().unwrap()]);
     assert!(archived.contains("Copied the mirror") && cli.config.path().join("archive/dev/mirror/memory/a.md").is_file(), "{archived}");
@@ -1437,4 +1444,51 @@ fn persona_replaces_the_text_counts_generations_and_flips_to_custom() {
     assert!(cli.ok(cwd.path(), &["list"]).contains("custom"));
     let out = cli.err(cwd.path(), &["persona", "demo", "--from", "me.md", "--project", "/nonexistent"]);
     assert!(out.contains("no env dir"), "{out}");
+}
+
+/// A headless run tells the hooks so: the resume note is for the next interactive session.
+#[cfg(unix)]
+#[test]
+fn a_headless_run_is_marked_for_the_hooks() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (_bin, path) = stub_claude("echo \"headless=${AELLO_HEADLESS:-no}\"");
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    let out = cli.run_claude(cwd.path(), &["run", "dev", "-p", "hi"], &path, "");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("headless=1"), "{out:?}");
+    let out = cli.run_claude(cwd.path(), &["run", "dev"], &path, "");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("headless=no"), "{out:?}");
+}
+
+/// A registry that does not parse is the user's to fix: it is not replaced.
+#[cfg(unix)]
+#[test]
+fn an_unparseable_registry_is_left_alone() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    let reg = cli.config.path().join("placements.json");
+    std::fs::write(&reg, "{ not json").unwrap();
+    let out = cli.run_claude(cwd.path(), &["run", "dev", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && err.contains("is not valid JSON"), "{err}");
+    assert_eq!(std::fs::read_to_string(&reg).unwrap(), "{ not json");
+}
+
+/// A rename cannot reach a project that is away: it says so, with what to do when it is back.
+#[cfg(unix)]
+#[test]
+fn a_rename_names_the_project_it_could_not_reach() {
+    let cli = Cli::new();
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(a.path(), &["add", "dev", "--model", "opus"]);
+    for p in [a.path(), b.path()] {
+        assert!(cli.run_claude(p, &["run", "dev", "-p", "hi"], &path, "").status.success());
+    }
+    std::fs::rename(b.path().join(".claude-env-dev"), b.path().join("away")).unwrap();
+    let said = cli.ok(a.path(), &["edit", "dev", "--rename", "dev2"]);
+    assert!(said.contains(&format!("{} ran 'dev' and holds no env dir now", spelled(b.path()).display())), "{said}");
+    assert!(said.contains(".claude-env-dev to .claude-env-dev2 by hand"), "{said}");
 }

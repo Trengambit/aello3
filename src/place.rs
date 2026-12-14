@@ -111,8 +111,9 @@ pub fn mirror_owner_elsewhere(project: &Path, name: &str, root: Option<&str>) ->
 /// What a project that is not the mirror's owner is told.
 pub fn no_mirror_here(name: &str, root: &str, owner: &Path) -> String {
     format!(
-        "'{name}' keeps no mirror here: {} holds one project's env, and that is {}. \
-         Give this project a blueprint of its own: aello add <other name>, then aello edit <other name> --mirror-dir {root}",
+        "'{name}' keeps no mirror here: {} is the mirror of one project, the first '{name}' ran in, and that is {}. \
+         Give this project a blueprint of its own: aello add <other name> --model <model> --role <role> \
+         (not standalone, which keeps no mirror), then aello edit <other name> --mirror-dir {root}",
         mirror_dir(owner, name, Some(root)).display(),
         owner.display()
     )
@@ -149,7 +150,7 @@ pub fn resolve_persona(spec: &str) -> Result<Option<String>> {
 /// registry knows where the env has run: when one such place no longer holds
 /// the env and its folder is here, that folder becomes this path's. A path
 /// that already has a folder keeps it, and two candidates are only named.
-fn follow_move(env: &Path, project: &Path, name: &str) -> Result<()> {
+pub fn follow_move(env: &Path, project: &Path, name: &str) -> Result<()> {
     let projects = env.join("projects");
     let here = projects.join(encode_project_path(project));
     if here.exists() || !projects.is_dir() {
@@ -232,7 +233,7 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
 
     // A pulled mirror may carry another desk's notes and resume note.
     if mirrors {
-        adopt_mirror(project, &env, &inst.name, mirror_root)?;
+        adopt_mirror(project, &env, &inst.name, mirror_root, true)?;
     }
 
     reconcile_settings(&env.join("settings.json"), &inst.model, &inst.effort)?;
@@ -849,7 +850,10 @@ fn save_mirror_state(env: &Path, h: &Hashes) -> Result<()> {
 /// to write, so of those only `.aello-keep` ones are adopted; a skill of the
 /// user's own is adopted like a note. What happened is left in `.aello-adopted`
 /// for the SessionStart hook.
-fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> Result<()> {
+///
+/// `aello mirror` runs it too (`launch` false): a pull in an open session brings another
+/// desk's notes into the mirror, and writing this env over them would revert that desk.
+pub fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>, launch: bool) -> Result<()> {
     let src = mirror_dir(project, name, root);
     if !src.exists() {
         return Ok(());
@@ -860,6 +864,7 @@ fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> R
     let before = state.clone();
     let mut taken: Vec<String> = vec![];
     let mut kept: Vec<String> = vec![];
+    let mut unsure: Vec<String> = vec![];
 
     let mut files = Hashes::new();
     hash_tree(&src.join("memory"), "memory", &mut files)?;
@@ -890,39 +895,69 @@ fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> R
             taken.push(rel.clone());
         } else if mirror_moved && local.as_deref() != Some(mirror_hash.as_str()) {
             kept.push(rel.clone());
+        } else if first && local.as_ref().is_some_and(|l| l != mirror_hash) {
+            unsure.push(rel.clone());
         }
         state.insert(rel.clone(), mirror_hash.clone());
     }
 
-    let mut handoff = false;
-    if let Some(bytes) = read_existing_bytes(&src.join(MIRRORED_HANDOFF))? {
-        let h = digest(&bytes);
-        let dest = handoff_path(project, name);
-        if !first && !dest.exists() && state.get(MIRRORED_HANDOFF) != Some(&h) {
-            refuse_link(&dest)?;
-            std::fs::write(&dest, &bytes).context("could not adopt the resume note")?;
-            handoff = true;
-        } else if !first
-            && state.get(MIRRORED_HANDOFF) != Some(&h)
-            && read_existing_bytes(&dest)?.is_some_and(|b| digest(&b) != h)
-        {
-            // This desk's unconsumed note is mirrored over the pulled one.
-            kept.push(MIRRORED_HANDOFF.into());
+    let (mut handoff, mut consumed) = (false, false);
+    let dest = handoff_path(project, name);
+    let local = read_existing_bytes(&dest)?.map(|b| digest(&b));
+    let seen = state.get(MIRRORED_HANDOFF).cloned();
+    match read_existing_bytes(&src.join(MIRRORED_HANDOFF))? {
+        Some(bytes) => {
+            let h = digest(&bytes);
+            let moved = !first && seen.as_ref() != Some(&h);
+            // No note here, or the one this desk already mirrored: the pulled one is the newer.
+            if moved && (local.is_none() || local == seen) {
+                refuse_link(&dest)?;
+                std::fs::write(&dest, &bytes).context("could not adopt the resume note")?;
+                handoff = true;
+            } else if moved && local.as_ref() != Some(&h) {
+                // This desk's unconsumed note, written after its last sync, is mirrored over the pulled one.
+                kept.push(MIRRORED_HANDOFF.into());
+            }
+            state.insert(MIRRORED_HANDOFF.into(), h);
         }
-        state.insert(MIRRORED_HANDOFF.into(), h);
+        None => {
+            // The mirror held this desk's note and no longer does: another desk consumed it and synced.
+            if !first && local.is_some() && local == seen {
+                refuse_link(&dest)?;
+                remove_if_present(&dest)?;
+                consumed = true;
+            }
+            state.remove(MIRRORED_HANDOFF);
+        }
     }
 
     if state != before {
         save_mirror_state(env, &state)?;
     }
-    if taken.is_empty() && kept.is_empty() && !handoff {
+    if taken.is_empty() && kept.is_empty() && unsure.is_empty() && !handoff && !consumed {
         return Ok(());
     }
     let mut lines = vec![format!("Taken from {} (another desk's /sync):", src.display())];
-    if handoff {
+    if handoff && launch {
         lines.push("- the resume note, delivered as this session's handoff".into());
+    } else if handoff {
+        lines.push("- the resume note, delivered at this env's next fresh start".into());
+    }
+    if consumed {
+        lines.push(format!(
+            "- nothing for the resume note: another desk consumed it, so {} here is removed (the mirror's git history has its text)",
+            dest.file_name().unwrap_or_default().to_string_lossy()
+        ));
     }
     lines.extend(taken.iter().map(|r| format!("- {r}")));
+    if !unsure.is_empty() {
+        lines.push(format!(
+            "This env has no record of its last sync, so these differ from the mirror in an unknown direction. This env's copy \
+             is mirrored over them. The mirror's is the committed one: `git diff` there shows both; `git checkout` it, then \
+             `aello restore {name}`, takes the mirror's:"
+        ));
+        lines.extend(unsure.iter().map(|r| format!("- {r}")));
+    }
     if !kept.is_empty() {
         lines.push(format!(
             "Kept this env's copy, which changed here as well as on the other desk, and mirrored it. The other desk's is the committed one: \
@@ -932,7 +967,10 @@ fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> R
     }
     let text = lines.join("\n") + "\n";
     eprint!("{text}");
-    std::fs::write(env.join(ADOPTED_NOTE), text)?;
+    // The next session start reads it out; a /sync's own output already reached the session.
+    if launch {
+        std::fs::write(env.join(ADOPTED_NOTE), text)?;
+    }
     Ok(())
 }
 
@@ -975,7 +1013,7 @@ pub fn restore(project: &Path, env: &Path, name: &str, root: Option<&str>) -> Re
     let src = mirror_dir(project, name, root);
     if !src.exists() {
         bail!(
-            "no mirror at {} — nothing to restore from. A maintainer or contributor role writes one on /sync; a standalone blueprint has none.",
+            "no mirror at {} — nothing to restore from. A maintainer, contributor or local role writes one on /sync; a standalone blueprint has none.",
             src.display()
         );
     }
@@ -1735,6 +1773,84 @@ mod tests {
         assert!(!env.join("skills/linked").exists());
     }
 
+    /// /sync twice in one session: the pull at the end of the first brings the other desk's
+    /// work into the mirror, and the second must take it, not write this env's older copies back.
+    #[test]
+    fn a_sync_takes_what_a_pull_brought_before_it_writes() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let memory = memory_dir(&env, project);
+        std::fs::write(memory.join("shared.md"), "v1").unwrap();
+        let sync = || {
+            adopt_mirror(project, &env, "dev", None, false).unwrap();
+            mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+        };
+        sync();
+        // The other desk's push, as `git pull --rebase` leaves it in the working tree.
+        let theirs = project.join("claude-internal/dev");
+        std::fs::write(theirs.join("memory/shared.md"), "v2 from the other desk").unwrap();
+        std::fs::write(theirs.join("memory/new.md"), "their new note").unwrap();
+        std::fs::create_dir_all(theirs.join("skills/deploy-check")).unwrap();
+        std::fs::write(theirs.join("skills/deploy-check/SKILL.md"), "their skill").unwrap();
+        std::fs::write(theirs.join("handoff.md"), "their resume note").unwrap();
+        sync();
+        assert_eq!(std::fs::read_to_string(theirs.join("memory/shared.md")).unwrap(), "v2 from the other desk");
+        assert_eq!(std::fs::read_to_string(memory.join("shared.md")).unwrap(), "v2 from the other desk");
+        assert_eq!(std::fs::read_to_string(memory.join("new.md")).unwrap(), "their new note");
+        assert!(theirs.join("skills/deploy-check/SKILL.md").is_file() && env.join("skills/deploy-check/SKILL.md").is_file());
+        assert_eq!(std::fs::read_to_string(handoff_path(project, "dev")).unwrap(), "their resume note");
+        assert!(!env.join(ADOPTED_NOTE).exists(), "only a launch leaves the note for the session start");
+    }
+
+    /// The root note is this desk's own file: what another desk did with the mirrored copy decides it.
+    #[test]
+    fn a_resume_note_another_desk_consumed_or_replaced_is_not_delivered_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let (root, mirrored) = (handoff_path(project, "dev"), project.join("claude-internal/dev/handoff.md"));
+        let launch = || place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let handoff_and_sync = |text: &str| {
+            std::fs::write(&root, text).unwrap();
+            mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+        };
+        // The other desk consumed it and synced: the mirror no longer holds it.
+        handoff_and_sync("H1");
+        std::fs::remove_file(&mirrored).unwrap();
+        launch();
+        assert!(!root.exists());
+        // The other desk consumed it and left its own.
+        handoff_and_sync("H1");
+        std::fs::write(&mirrored, "H2 from the other desk").unwrap();
+        launch();
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), "H2 from the other desk");
+        // A note written here after the sync is newer than anything the other desk saw.
+        handoff_and_sync("H3");
+        std::fs::write(&root, "H4, written after the sync").unwrap();
+        std::fs::remove_file(&mirrored).unwrap();
+        launch();
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), "H4, written after the sync");
+        // With nothing from another desk, a launch leaves this desk's note alone.
+        handoff_and_sync("H5");
+        launch();
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), "H5");
+    }
+
+    /// An env with no record of its last sync cannot tell which side is newer: it says which files differ.
+    #[test]
+    fn a_launch_with_no_sync_record_names_what_differs() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        std::fs::write(memory_dir(&env, project).join("n.md"), "this env's").unwrap();
+        std::fs::write(project.join("claude-internal/dev/memory/n.md"), "the mirror's").unwrap();
+        std::fs::remove_file(env.join(MIRROR_STATE)).unwrap();
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let said = std::fs::read_to_string(env.join(ADOPTED_NOTE)).unwrap();
+        assert!(said.contains("no record of its last sync") && said.contains("- memory/n.md"), "{said}");
+    }
+
     /// /handoff writes the root note after the last launch mirrored it: the root one is the newer.
     #[test]
     fn a_recreated_env_keeps_the_root_resume_note() {
@@ -2371,14 +2487,13 @@ mod tests {
         std::fs::write(&handoff, "resume here").unwrap();
         let script = dir.path().join("session-start.py");
         std::fs::write(&script, HOOKS.iter().find(|h| h.1 == "session-start.py").unwrap().3).unwrap();
-        let run = |source: &str| {
-            let mut child = std::process::Command::new(python())
-                .arg(&script)
-                .env("CLAUDE_CONFIG_DIR", &env)
-                .stdin(std::process::Stdio::piped())
-                .stdout(std::process::Stdio::piped())
-                .spawn()
-                .unwrap();
+        let run_as = |source: &str, headless: bool| {
+            let mut cmd = std::process::Command::new(python());
+            cmd.arg(&script).env("CLAUDE_CONFIG_DIR", &env).env_remove("AELLO_HEADLESS");
+            if headless {
+                cmd.env("AELLO_HEADLESS", "1");
+            }
+            let mut child = cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
             use std::io::Write;
             child.stdin.take().unwrap().write_all(serde_json::json!({"source": source}).to_string().as_bytes()).unwrap();
             let out = child.wait_with_output().unwrap();
@@ -2386,10 +2501,14 @@ mod tests {
             let v: Value = serde_json::from_slice(&out.stdout).unwrap();
             v["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string()
         };
+        let run = |source: &str| run_as(source, false);
         for source in ["resume", "compact"] {
             assert!(run(source).contains("Handoff waiting"), "{source}");
             assert_eq!(std::fs::read_to_string(&handoff).unwrap(), "resume here", "{source}");
         }
+        // `aello run -p` is not the session the note was written for.
+        assert!(!run_as("startup", true).contains("resume here"));
+        assert_eq!(std::fs::read_to_string(&handoff).unwrap(), "resume here");
         assert!(run("startup").contains("resume here"));
         assert!(!handoff.exists());
     }

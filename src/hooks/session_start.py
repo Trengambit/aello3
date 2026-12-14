@@ -59,7 +59,9 @@ except Exception:
 handoff = os.path.join(root, f"{agent}.HANDOFF.md")
 taken = f"{handoff}.taken-{os.getpid()}"
 try:
-    if data.get("source") in ("resume", "compact"):
+    if os.environ.get("AELLO_HEADLESS"):
+        pass  # `aello run -p`: the note waits for the next interactive start
+    elif data.get("source") in ("resume", "compact"):
         if os.path.exists(handoff):
             parts.append(f"## Handoff waiting\n\n`{agent}.HANDOFF.md` holds a resume note; it loads at the next fresh start. Mention it to the user in one line.")
     else:

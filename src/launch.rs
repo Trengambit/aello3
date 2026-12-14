@@ -56,6 +56,11 @@ pub fn command(l: &Launch) -> Command {
     }
     c.env("CLAUDE_CONFIG_DIR", l.env);
     c.env("AELLO_CONTEXTDB", l.contextdb);
+    // session-start.py leaves the resume note for the next interactive start.
+    match l.prompt {
+        Some(_) => c.env("AELLO_HEADLESS", "1"),
+        None => c.env_remove("AELLO_HEADLESS"),
+    };
     // Idle compaction (Claude Code 2.1.299, server-gated) fires about 54
     // minutes into an idle session so the next prompt doesn't re-send a cold
     // conversation. Its only local knob is this threshold: default 200k
