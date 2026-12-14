@@ -207,6 +207,11 @@ fn dispatch(cmd: Cmd) -> Result<()> {
         Cmd::Archive { name: Some(name), project, yes } => archive::archive(&name, project, yes),
         Cmd::Unarchive { name, project } => archive::unarchive(&name, project),
         Cmd::Run { name, resume, prompt, extra } => {
+            // `aello run --resume coder`: clap hands the next word to --resume. A blueprint's name there is the name.
+            let (name, resume) = match (name, resume) {
+                (None, Some(word)) if !word.is_empty() && config::load()?.find(&word).is_some() => (Some(word), Some(String::new())),
+                other => other,
+            };
             let resume = match resume.as_deref() {
                 None => launch::Resume::No,
                 Some("") => launch::Resume::Latest,
@@ -566,7 +571,12 @@ pub fn login() -> Result<()> {
     cfg.oauth_token = Some(token);
     config::save(&cfg)?;
     println!("Saved the shared login. Every env uses it.");
-    ask_plan()?;
+    // The login is saved: a plan question nobody can answer is not a failed login.
+    use std::io::IsTerminal;
+    match ask_plan() {
+        Err(_) if !std::io::stdin().is_terminal() => println!("\nPlan not set. Set it with: aello plan <plan>"),
+        other => drop(other?),
+    }
     Ok(())
 }
 
@@ -675,12 +685,12 @@ pub fn pull(project: Option<PathBuf>) -> Result<()> {
         }
         cfg.blueprints.push(Blueprint {
             name: name.clone(),
-            model: config::validate_model(&mb.model)?,
+            model: config::validate_model(&mb.model).with_context(|| format!("claude-internal/{name}/blueprint.toml"))?,
             agent: "claude".into(),
             // As Instance::of maps it: a path from the repo must never be read as this desk's persona.
             claude_md: mb.claude_md.as_deref().map(|c| if matches!(c, "coder" | "none" | "custom") { c } else { "custom" }.to_string()),
             role: mb.role,
-            effort: config::validate_effort(&mb.effort)?,
+            effort: config::validate_effort(&mb.effort).with_context(|| format!("claude-internal/{name}/blueprint.toml"))?,
             mirror_root: None,
         });
         created.push(name.clone());

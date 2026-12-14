@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+- `aello run --resume <name>` runs that blueprint and resumes its latest
+  session. The name was read as a session id, and with several blueprints the
+  error said no name was given. A real session id after the name works as
+  before.
+- `aello config contextdb <path>` stores the path absolute and refuses an empty
+  one. A relative path was read against each session's working directory, so
+  transcripts were archived into every project's own tree and `aello search`
+  found them only from there.
+- `aello login` exits 0 when the plan question gets no answer because stdin has
+  ended: the login was already saved. It says `Plan not set. Set it with: aello
+  plan <plan>`.
+- `aello pull` names the mirror whose `blueprint.toml` it cannot take
+  (`claude-internal/<name>/blueprint.toml`) instead of stopping with a bare
+  `unknown model`.
+- settings.json: aello sets only `type` and `command` on its status line. It
+  replaced the whole object on every run, which dropped a key of yours such as
+  `padding`.
+- `aello archive --project <dir>` names the env dirs the blueprint leaves in
+  its other projects (`Left <dir> (delete it by hand)`), as `aello remove`
+  does. It dropped the blueprint and its registry entry without a word about
+  them.
+- `aello note` to several targets says what already arrived when a route fails:
+  local inboxes are written first, so sending the same command again delivered
+  those notes twice. The error now ends with `already delivered to <names>:
+  send again without them`.
 - The guard also stops the other everyday spellings of two things it already
   refused: deleting an env dir with `rm -R`, `rm -Rf`, `rm -f -r` or `rm
   --recursive`, and staging everything with `-A` or `-u` inside a flag cluster.

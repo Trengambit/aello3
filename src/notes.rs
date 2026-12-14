@@ -236,6 +236,7 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
     }
 
     let stamp = crate::util::format_utc(std::time::SystemTime::now());
+    let mut delivered: Vec<String> = vec![];
     for (name, root) in roots {
         let path = root.join(format!("{name}.NOTE.md"));
         let new = !path.exists();
@@ -255,6 +256,7 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
         f.write_all(entry.as_bytes())?;
         log_delivery(&from, name, &path, &heading);
         println!("{name}: {}", path.display());
+        delivered.push(name.to_string());
     }
 
     for (env, machine, route) in remote {
@@ -269,7 +271,9 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
         let wrote = child.stdin.take().expect("piped").write_all(format!("{body}\n").as_bytes());
         let status = child.wait()?;
         if !status.success() {
-            bail!("{env}@{machine}: the route `{}` failed ({status})", argv.join(" "));
+            // What arrived stays arrived: a retry that names it again delivers it twice.
+            let sent = if delivered.is_empty() { String::new() } else { format!("; already delivered to {}: send again without them", delivered.join(", ")) };
+            bail!("{env}@{machine}: the route `{}` failed ({status}){sent}", argv.join(" "));
         }
         // Not `.context()`: main would still find the BrokenPipe in it and exit 0.
         wrote.map_err(|e| anyhow::anyhow!("{env}@{machine}: the route `{}` exited without reading the note ({e})", argv.join(" ")))?;

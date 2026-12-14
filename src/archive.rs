@@ -137,8 +137,17 @@ pub fn archive(name: &str, project: Option<PathBuf>, yes: bool) -> Result<()> {
 
     cfg.blueprints.retain(|b| b.name != bp.name);
     config::save(&cfg)?;
+    // The registry is about to forget them: name them while it still can, as `remove` does.
+    let here = match &project {
+        Some(p) => p.clone(),
+        None => std::env::current_dir()?,
+    };
+    let elsewhere: Vec<PathBuf> = notes::placements(&bp.name, &here).into_iter().filter(|p| *p != here).collect();
     notes::forget_placements(&bp.name);
     println!("Archived '{}' to {}.", bp.name, dest.display());
+    for p in &elsewhere {
+        println!("Left {} (delete it by hand)", place::env_dir(p, &bp.name).display());
+    }
     Ok(())
 }
 

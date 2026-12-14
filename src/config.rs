@@ -432,6 +432,13 @@ pub fn set_key(cfg: &Config, key: &str, value: Option<&str>) -> Result<Config> {
             .with_context(|| format!("`{part}` holds no keys to set; blueprints change with `aello edit`"))?;
     }
     match value {
+        // Read by every session from its own cwd: a relative path would archive into each project's tree.
+        Some(v) if key == "contextdb" => {
+            if v.trim().is_empty() {
+                bail!("`contextdb` needs a directory; `aello config --unset contextdb` goes back to the default");
+            }
+            t.insert(leaf.into(), absolute_path(v)?.into());
+        }
         Some(v) => {
             t.insert(leaf.into(), v.into());
         }

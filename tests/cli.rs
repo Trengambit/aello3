@@ -478,6 +478,62 @@ fn note_to_another_machine_goes_along_its_route() {
     assert!(cli.err(cwd.path(), &["note", "far@nowhere"]).contains("Known: refusing, there"));
 }
 
+/// A local inbox is written before a route runs: when the route fails, the error says what
+/// already arrived, so the retry does not deliver it twice.
+#[cfg(unix)]
+#[test]
+fn note_names_what_was_delivered_before_a_route_failed() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    std::fs::create_dir(cwd.path().join(".claude-env-dev")).unwrap();
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    cli.ok(cwd.path(), &["config", "machine", "here"]);
+    cli.ok(cwd.path(), &["config", "machines.there.note", "false"]);
+    let (ok, out) = cli.run_with_stdin(cwd.path(), &["note", "dev", "far@there"], "hello");
+    assert!(!ok && out.contains("far@there: the route `false` failed") && out.contains("already delivered to dev"), "{out}");
+}
+
+/// clap hands `--resume` the next word: a blueprint's name there is the name, not a session id.
+#[cfg(unix)]
+#[test]
+fn run_resume_before_the_name_reads_the_name() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (_bin, path) = stub_claude("echo \"args: $*\"");
+    cli.ok(cwd.path(), &["add", "a", "--model", "opus"]);
+    cli.ok(cwd.path(), &["add", "b", "--model", "opus"]);
+    let out = cli.run_claude(cwd.path(), &["run", "--resume", "a", "-p", "hi"], &path, "");
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && cwd.path().join(".claude-env-a").is_dir() && !text.contains("--resume a"), "{text}");
+    // A real session id still resumes that session.
+    let out = cli.run_claude(cwd.path(), &["run", "a", "--resume", "0a1b", "-p", "hi"], &path, "");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("--resume 0a1b"), "{out:?}");
+}
+
+#[test]
+fn pull_names_the_mirror_it_cannot_read() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let m = cwd.path().join("claude-internal/odd");
+    std::fs::create_dir_all(&m).unwrap();
+    std::fs::write(m.join("blueprint.toml"), "model = \"gpt-4\"\neffort = \"high\"\nrole = \"local\"\n").unwrap();
+    let out = cli.err(cwd.path(), &["pull"]);
+    assert!(out.contains("claude-internal/odd") && out.contains("unknown model"), "{out}");
+}
+
+#[test]
+fn archive_names_the_envs_left_in_other_projects() {
+    let cli = Cli::new();
+    let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for p in [a.path(), b.path()] {
+        std::fs::create_dir(p.join(".claude-env-dev")).unwrap();
+    }
+    std::fs::write(cli.config.path().join("placements.json"), serde_json::json!({ "dev": [a.path(), b.path()] }).to_string()).unwrap();
+    cli.ok(a.path(), &["add", "dev", "--model", "opus"]);
+    let out = cli.ok(a.path(), &["archive", "dev", "--yes", "--project", a.path().to_str().unwrap()]);
+    assert!(out.contains("Left") && out.contains(&b.path().join(".claude-env-dev").display().to_string()), "{out}");
+}
+
 #[cfg(unix)]
 #[test]
 fn note_fails_when_a_route_exits_0_without_reading() {
@@ -1250,6 +1306,9 @@ fn login_refuses_a_paste_that_is_not_a_token() {
     let out = cli.run_claude(cwd.path(), &["login"], &path, &format!("{token}\nunknown\n"));
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(std::fs::read_to_string(&cfg).unwrap().contains(&token));
+    // No answer to the plan question (stdin ended): the login is saved, so that is not a failure.
+    let out = cli.run_claude(cwd.path(), &["login"], &path, &format!("{token}\n"));
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("aello plan <plan>"), "{out:?}");
 }
 
 #[test]
@@ -1284,6 +1343,11 @@ fn config_shows_and_sets_keys_but_never_the_token() {
     assert!(cli.err(cwd.path(), &["config", "colour", "red"]).contains("no config key `colour`"));
     assert!(cli.err(cwd.path(), &["config", "plan", "gold"]).contains("`plan`"));
     assert!(cli.err(cwd.path(), &["config", "blueprints.model", "x"]).contains("aello edit"));
+    // A relative archive path would be read against each session's cwd: it is stored absolute.
+    cli.ok(cwd.path(), &["config", "contextdb", "rel-db"]);
+    let stored = cli.ok(cwd.path(), &["config", "contextdb"]);
+    assert!(Path::new(stored.trim()).is_absolute() && stored.trim().ends_with("rel-db"), "{stored}");
+    assert!(cli.err(cwd.path(), &["config", "contextdb", ""]).contains("--unset contextdb"));
     // One word must not drop every blueprint: `aello remove` asks before it drops one.
     assert!(cli.err(cwd.path(), &["config", "--unset", "blueprints"]).contains("aello remove"));
     assert!(cli.ok(cwd.path(), &["list"]).contains("dev"));

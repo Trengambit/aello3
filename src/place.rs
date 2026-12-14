@@ -399,7 +399,16 @@ pub fn reconcile_settings(path: &Path, model: &str, effort: &str) -> Result<()> 
         .get("statusLine")
         .is_none_or(|s| s["command"].as_str().unwrap_or("").contains(STATUSLINE_COMMAND));
     if ours {
-        obj.insert("statusLine".into(), json!({"type": "command", "command": STATUSLINE_COMMAND}));
+        // The command is aello's; any other key on the object (`padding`) is the user's.
+        match obj.get_mut("statusLine").and_then(Value::as_object_mut) {
+            Some(line) => {
+                line.insert("type".into(), json!("command"));
+                line.insert("command".into(), json!(STATUSLINE_COMMAND));
+            }
+            None => {
+                obj.insert("statusLine".into(), json!({"type": "command", "command": STATUSLINE_COMMAND}));
+            }
+        }
     }
 
     if let Some(hooks) = obj.entry("hooks").or_insert_with(|| json!({})).as_object_mut() {
@@ -1278,6 +1287,17 @@ mod tests {
     }
 
     /// Windows editors write a UTF-8 BOM; the file is still JSON.
+    /// aello owns the status line's command, not the object: `padding` is the user's.
+    #[test]
+    fn reconcile_keeps_the_users_keys_on_its_status_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, r#"{"statusLine": {"type": "command", "command": "aello statusline", "padding": 2}}"#).unwrap();
+        reconcile_settings(&path, "opus", "high").unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["statusLine"], json!({"type": "command", "command": STATUSLINE_COMMAND, "padding": 2}));
+    }
+
     #[test]
     fn reconcile_reads_a_settings_file_with_a_bom() {
         let dir = tempfile::tempdir().unwrap();
