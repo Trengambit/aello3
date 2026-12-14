@@ -1239,6 +1239,9 @@ fn config_shows_and_sets_keys_but_never_the_token() {
     assert!(cli.err(cwd.path(), &["config", "colour", "red"]).contains("no config key `colour`"));
     assert!(cli.err(cwd.path(), &["config", "plan", "gold"]).contains("`plan`"));
     assert!(cli.err(cwd.path(), &["config", "blueprints.model", "x"]).contains("aello edit"));
+    // One word must not drop every blueprint: `aello remove` asks before it drops one.
+    assert!(cli.err(cwd.path(), &["config", "--unset", "blueprints"]).contains("aello remove"));
+    assert!(cli.ok(cwd.path(), &["list"]).contains("dev"));
 
     cli.ok(cwd.path(), &["config", "--unset", "machines.vps"]);
     let text = std::fs::read_to_string(&cfg).unwrap();

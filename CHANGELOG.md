@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `aello config --unset blueprints` is refused. It deleted every blueprint in
+  one word, while `aello remove` asks before dropping one; setting
+  `blueprints.<key>` was already refused.
 - A headless `aello run <name> -p ...` no longer asks which plan the login is
   on. With a token set, no plan recorded and a terminal on stdin, the question
   was printed to stdout, into the output a `-p` run promises is Claude's only,

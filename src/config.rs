@@ -418,6 +418,9 @@ pub fn set_key(cfg: &Config, key: &str, value: Option<&str>) -> Result<Config> {
     if key == "oauth_token" {
         bail!("the token changes only through `aello login`");
     }
+    if key == "blueprints" {
+        bail!("blueprints change with `aello edit` and go with `aello remove`");
+    }
     let mut root = toml::Table::try_from(cfg)?;
     let (parents, leaf) = key.rsplit_once('.').map_or(("", key), |(p, l)| (p, l));
     let mut t = &mut root;
