@@ -1050,6 +1050,29 @@ fn search_reads_and_prune_trims_the_session_archive() {
     assert!(cli.ok(cwd.path(), &["prune", "30"]).contains("Nothing older than 30 days among the 1 archived session under"));
 }
 
+/// One transcript that cannot be opened is named and skipped; the rest is still searched.
+#[cfg(unix)]
+#[test]
+fn search_skips_a_transcript_it_cannot_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let db = cli.config.path().join("db");
+    std::fs::write(cli.config.path().join("config.toml"), format!("contextdb = '{}'\n", db.display())).unwrap();
+    let env = db.join("proj").join("dev");
+    std::fs::create_dir_all(&env).unwrap();
+    let line = "{\"type\":\"user\",\"message\":{\"content\":\"the needle is here\"}}\n";
+    let (open, shut) = (env.join("20260101_100000_aaaaaaaa_transcript.jsonl"), env.join("20260102_100000_bbbbbbbb_transcript.jsonl"));
+    std::fs::write(&open, line).unwrap();
+    std::fs::write(&shut, line).unwrap();
+    std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::File::open(&shut).is_ok() {
+        return; // root reads anything
+    }
+    let out = cli.ok(cwd.path(), &["search", "needle"]);
+    assert!(out.contains("1 hit in 1 of 2 archived transcripts") && out.contains("could not read"), "{out}");
+}
+
 #[test]
 fn search_finds_quotes_and_backslashes_in_a_tool_call() {
     let cli = Cli::new();

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `aello search` skips a transcript it cannot open and names it on stderr. One
+  unreadable file made the whole search fail and show none of the hits in the
+  others.
 - `aello config --unset blueprints` is refused. It deleted every blueprint in
   one word, while `aello remove` asks before dropping one; setting
   `blueprints.<key>` was already refused.

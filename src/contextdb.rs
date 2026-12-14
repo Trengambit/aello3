@@ -61,7 +61,14 @@ pub fn search(db: &Path, text: &str) -> Result<()> {
     transcripts.sort_by(|a, b| b.session.cmp(&a.session));
     let (mut hits, mut matched) = (0, 0);
     for t in &transcripts {
-        let found = hits_in(&t.path, &needle)?;
+        // One transcript that cannot be opened must not hide the hits in the others.
+        let found = match hits_in(&t.path, &needle) {
+            Ok(found) => found,
+            Err(e) => {
+                eprintln!("note: {e:#}; skipped");
+                continue;
+            }
+        };
         if found.is_empty() {
             continue;
         }
