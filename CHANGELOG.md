@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+- Git hooks v5, replacing aello's own older copies on the next run:
+  - pre-push no longer blocks ordinary Python on a public repo. A bare name on
+    the right of a credential word (`self.password = password`, `token =
+    new_token`, `token: SecretStr`, `secret = secrets[0]`) counted as a
+    password, because no `;` ends the line. An unquoted value now needs a
+    digit or a sign to count; a quoted one counts as before.
+  - both hooks know OpenAI keys (`sk-proj-…` and the older `sk-…`).
+  - pre-commit also refuses `.env.<anything>.local`; `.env.development` and
+    the like, often checked in on purpose, still pass.
+  - pre-commit looks at each staged file once before its detailed checks: a
+    first commit of a large project took minutes. Measured on one loaded
+    machine with 600 staged files: 70 s before, 9 s now.
+
 - A blueprint with `--mirror-dir` run in two projects no longer mixes them. Its
   mirror is one folder, `<dir>/<name>/`, so the second project was seeded with
   the first one's memory and resume note, and each later launch traded notes

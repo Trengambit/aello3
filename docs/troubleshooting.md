@@ -221,8 +221,10 @@ restore` stop with the same words. Add a blueprint of its own for this project
 <dir>`). If the first project is gone for good, delete its env dir and this
 one becomes the owner.
 
-**The pre-commit hook blocked a commit.** It found an API key, token, private
-key, `.env` or key bundle in the staged files. Remove the secret from the
+**The pre-commit hook blocked a commit.** It found a provider key or token
+(AWS, GitHub, Google, Stripe, Slack, Anthropic, OpenRouter or OpenAI form), a
+private key, a key bundle, or a `.env`, `.env.production`, `.env.prod` or
+`.env*.local` file in the staged files. Remove the secret from the
 source, memory notes included. Never `--no-verify`.
 
 **The pre-push hook blocked a push.** The remote is public and the tree
@@ -265,7 +267,7 @@ test, or delete the workflow if the repo does not want CI.
 **`.githooks/pre-commit` or `pre-push` changed after `aello run`.** aello
 replaces its own copy when the header's `aello-pre-commit v<N>` or
 `aello-pre-push v<N>` is older than the one it ships (now
-`aello-pre-commit v4` and `aello-pre-push v4`), and makes its copy executable
+`aello-pre-commit v5` and `aello-pre-push v5`), and makes its copy executable
 when it is not, as after a commit from Windows. To keep your edits, delete
 that header line; aello then never replaces the file.
 

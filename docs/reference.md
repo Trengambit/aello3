@@ -260,11 +260,13 @@ restores it)`. aello never writes or prunes through a symlink here.
 Scaffold, written only when absent. Every role: `.gitignore` lines
 `.claude-env-*`, `*.HANDOFF.md`, `*.NOTE.md`. Maintainer, contributor and
 local: `CHANGELOG.md`, and when `.git` exists a `.gitattributes` line
-`.githooks/* text eol=lf`, `.githooks/pre-commit` (`aello-pre-commit v4`:
-refuses staged API keys, tokens, Anthropic `sk-ant-` keys and GitHub
-`github_pat_` tokens included, private keys, `.env` files and key bundles,
-in renamed files and paths with spaces too) and `.githooks/pre-push`
-(`aello-pre-push v4`: asks `gh` whether the remote is public, by its URL and
+`.githooks/* text eol=lf`, `.githooks/pre-commit` (`aello-pre-commit v5`:
+refuses staged provider keys and tokens (AWS, GitHub, Google, Stripe, Slack,
+Anthropic, OpenRouter and OpenAI forms), private keys, key bundles and the
+env files `.env`, `.env.production`, `.env.prod` and any `.env*.local`, in
+renamed files and paths with spaces too; `.env.example` and a checked-in
+default such as `.env.development` pass) and `.githooks/pre-push`
+(`aello-pre-push v5`: asks `gh` whether the remote is public, by its URL and
 then, for an ssh remote (scp-like or `ssh://`) whose host `ssh -G` resolves to
 github.com or ssh.github.com, by the OWNER/REPO in it, so an ssh host alias such as
 `git@github-work:o/r.git` is checked too; an https URL or another host
@@ -275,7 +277,9 @@ text. A credential counts only with a literal value: after `=`, one that
 ends at a quote, whitespace or the end of the line (`password=... # comment`
 and `--password=... -h db` count); after `:`, one that ends at a quote or the
 end of the line; whatever the keyword's case (`DB_PASSWORD=`). So `token:
-Option<&str>` and `token: string | null;` are not reported. Placeholders (`example`, `xxx`,
+Option<&str>` and `token: string | null;` are not reported, nor is an unquoted
+value of letters and underscores only (`self.password = password`, `token:
+SecretStr`): unquoted, a value needs a digit or a sign. Placeholders (`example`, `xxx`,
 `/home/user`, `noreply`, `git@` remotes, `.local` addresses) are judged on the
 matched text alone. Without `gh`, or when it cannot answer, it says which,
 naming the OWNER/REPO it asked about or the URL, and lets the push through).

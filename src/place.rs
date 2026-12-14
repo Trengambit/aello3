@@ -63,8 +63,8 @@ const SUPERSEDED_SEEDS: [(&str, &str, &str); 3] = [
 ];
 /// (hook, text, header marker, version): replaced only when the project's copy carries an older marker.
 const GIT_HOOKS: &[(&str, &str, &str, u32)] = &[
-    ("pre-commit", include_str!("../templates/scaffold/pre-commit"), "aello-pre-commit v", 4),
-    ("pre-push", include_str!("../templates/scaffold/pre-push"), "aello-pre-push v", 4),
+    ("pre-commit", include_str!("../templates/scaffold/pre-commit"), "aello-pre-commit v", 5),
+    ("pre-push", include_str!("../templates/scaffold/pre-push"), "aello-pre-push v", 5),
 ];
 /// Written only when absent, for roles with a remote.
 const GIT_SCAFFOLD: &[(&str, &str)] = &[
@@ -1770,6 +1770,7 @@ mod tests {
             format!("/{}/{}/x", "home", "alice"),
             format!("an example beside {ghp}"),
             format!("{}={}.{}.sig", tk.to_lowercase(), "eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0"),
+            format!("the bot's key is {}-{}-{}", "sk", "proj", "aB3dE6gH9jK2_mN5-pQ8".repeat(4)),
         ];
         // Ordinary code and the generic names docs use.
         let passed = [
@@ -1782,6 +1783,12 @@ mod tests {
             "// password: required when the server asks",
             "self.token = new_token;",
             "api_key = env_api_key;",
+            // Python ends no line with `;`: a name on the right is still a name.
+            "        self.password = password",
+            "        self.api_key = api_key",
+            "token = new_token",
+            "secret = secrets[0]",
+            "    token: SecretStr",
             "git@github.com:o/r",
             "x@aello.local",
         ];
@@ -1906,12 +1913,54 @@ mod tests {
             format!("sk-ant-{}-{}AA", "oat01", "Rk7bT2_mQ9-vLp4WcZ8n".repeat(5)),
             format!("sk-ant-{}-{}", "api03", "hQ2_wE9rTzK-8yUiOp3a".repeat(5)),
             format!("github_{}_{}", "pat", "11AbC9dEf0_GhIjK2LmNoP".repeat(4)),
+            format!("{}-{}-{}", "sk", "proj", "aB3dE6gH9jK2_mN5-pQ8".repeat(4)),
+            format!("{}-{}", "sk", "aB3dE6gH9jK2".repeat(4)),
         ] {
             std::fs::write(project.join("memory.md"), format!("token {key}\n")).unwrap();
             git(&["add", "memory.md"]);
             let (ok, out) = git(&["commit", "-qm", "x"]);
             assert!(!ok && out.contains("memory.md contains what looks like a live provider API key"), "{key}: {out}");
         }
+    }
+
+    /// A `.local` env file is never meant for git; `.env.development` often is.
+    #[cfg(unix)]
+    #[test]
+    fn pre_commit_blocks_local_env_files_and_scans_many_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(project)
+                .args(["-c", "core.hooksPath=.githooks", "-c", "user.email=t@t", "-c", "user.name=t"])
+                .args(args)
+                .output()
+                .unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr))
+        };
+        git(&["init", "-q"]);
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        for name in [".env.development.local", ".env.test.local", "web/.env.local", ".env.prod"] {
+            std::fs::create_dir_all(project.join(name).parent().unwrap()).unwrap();
+            std::fs::write(project.join(name), "A=1\n").unwrap();
+            git(&["add", "-f", name]);
+            let (ok, out) = git(&["commit", "-qm", "x"]);
+            assert!(!ok && out.contains("a real .env file is staged"), "{name}: {out}");
+            git(&["rm", "-q", "--cached", name]);
+        }
+        // Checked-in defaults, a binary and a clean file pass together; the key in the fourth is found.
+        std::fs::write(project.join(".env.development"), "PORT=3000\n").unwrap();
+        std::fs::write(project.join(".env.example"), "KEY=\n").unwrap();
+        std::fs::write(project.join("blob.bin"), [0u8, 159, 146, 150, 0, 1]).unwrap();
+        git(&["add", "-f", ".env.development", ".env.example", "blob.bin"]);
+        let (ok, out) = git(&["commit", "-qm", "defaults"]);
+        assert!(ok, "{out}");
+        std::fs::write(project.join("a.md"), "nothing\n").unwrap();
+        std::fs::write(project.join("b.md"), format!("k AKIA{}\n", "Q".repeat(16))).unwrap();
+        git(&["add", "a.md", "b.md"]);
+        let (ok, out) = git(&["commit", "-qm", "x"]);
+        assert!(!ok && out.contains("b.md contains") && !out.contains("a.md contains"), "{out}");
     }
 
     #[test]
