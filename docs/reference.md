@@ -54,14 +54,18 @@ A relative `--project` is made absolute before anything records it.
   `--effort` defaults to `high`.
 - `edit`: changes reach an env on its next run. `--rename` also moves the env
   dir, in-project mirror and root notes in every project the blueprint was run
-  in on this machine, and the `--mirror-dir` mirror. On each other desk,
+  in on this machine that holds its env dir now, and the `--mirror-dir`
+  mirror; a registered project it could not reach (away, or its env dir gone)
+  is named, with the move to make by hand when it is back. On each other desk,
   `git pull`, then the same `aello edit <old> --rename <new>`; an `aello pull`
   there first would create the new name beside the old one. With a
   `--mirror-dir`, a rename to a name whose mirror already exists there is
-  refused. `--mirror-dir` must be the working tree of a git repo; `-` resets
+  refused, unless no mirror under the old name is left: then another desk's
+  rename already moved it. `--mirror-dir` must be the working tree of a git repo; `-` resets
   to the in-project mirror. That mirror is one folder, `<dir>/<name>/`, so it
-  is one project's: the first one the blueprint ran in on this machine. In any
-  other project the env runs without a mirror and says so, and `/sync` and
+  is one project's: the first one the blueprint ran in on this machine, also
+  after that project moves. In any other project the env runs without a mirror
+  and says so, its `/sync` skips the mirror step, and `aello mirror` and
   `aello restore` refuse there. Give each project a blueprint of its own.
 - `remove`: asks unless `--yes`. `--purge` also deletes the env dir and
   in-project mirror in the current project; a `--mirror-dir` mirror is left and
@@ -91,7 +95,10 @@ A relative `--project` is made absolute before anything records it.
   `mirror/blueprint.toml`, where a persona path becomes `custom` and is never
   read; the `blueprint.toml` that `aello archive` wrote is yours and comes
   back as it is, persona path included. Whatever already existed at the destination is left in the archive
-  and named.
+  and named. The one exception is the mirror copy when the env comes back to
+  the project it left: that project's own mirror is the same or newer, so the
+  copy is dropped. Into a project that moved meanwhile, the next run brings
+  the env's memory and sessions to the new path.
 - `run`: the name is optional with exactly one blueprint. `--resume` alone
   continues the latest session. `-p` runs one prompt headless and exits, and
   only Claude's output goes to stdout. A blueprint whose `agent` is not
@@ -114,7 +121,9 @@ A relative `--project` is made absolute before anything records it.
   anything is read from them, on the first run in a fresh clone and by
   `aello restore` too. Without `python3` (`python` on Windows) on
   PATH, or when it runs and fails, it warns that no hook will run and
-  launches anyway. Run in a subdirectory of a git repo, the run that
+  launches anyway; with one older than 3.9 it warns that three hooks will
+  fail. A headless run (`-p`) sets `AELLO_HEADLESS=1` for the hooks: the
+  resume note is not consumed and waits for the next interactive start. Run in a subdirectory of a git repo, the run that
   scaffolds it names the repo root, where the git hooks and `.github/`
   belong: `note: <dir> is inside the git repo <top>: aello seeds its git
   hooks and .github/ only at a repo root, where git and GitHub read them. Run
@@ -193,7 +202,10 @@ In the config dir (below). Written by `init`, `login`, `plan`, `config`, `add`,
 `restore` that renames to the mirror's casing, the first `run` that asks the
 plan, and the TUI. `aello config` prints it with the token
 hidden; `aello config machines.vps.note "ssh vps ~/.local/bin/aello note {env} --from {from}"`
-sets a dotted key and `--unset machines.vps` removes one. Blueprints change
+sets a dotted key and `--unset machines.vps` (or `--unset
+machines.vps.note`) removes one; an empty value is refused. A save rewrites
+the file from what aello read: comments and keys it does not know are
+dropped, and a symlinked `config.toml` becomes a regular file. Blueprints change
 through `edit`, the token only through `login`.
 
 | key | meaning |
@@ -252,9 +264,17 @@ start) and `<name>.NOTE.md` (inbox), both gitignored.
 Mirror `claude-internal/<name>/`, tracked, or `<mirror_root>/<name>/`:
 `skills/` (aello's four as this desk writes them; your own a union across
 desks, so deleting one takes deleting it on every desk; a linked folder there
-is never taken), `memory/` and `commands/` (unions),
-`persona.CLAUDE.md`, `handoff.md`, `blueprint.toml` (model, effort, role,
-persona kind). A launch writes `blueprint.toml` only when it is missing;
+is never taken), `memory/` and `commands/` (unions, with the same rule for a
+deletion),
+`persona.CLAUDE.md` (this desk's, written at every launch and `/sync` and
+never taken at launch: two desks with different personas rewrite it in turn),
+`handoff.md`, `blueprint.toml` (model, effort, role, persona kind). A launch
+and `/sync` (`aello mirror`) both take from the mirror before they write to
+it: what another desk changed since this desk's last sync, where this copy
+stayed as it was. The resume note is decided the same way: the root note this
+desk already mirrored is removed when the mirror no longer holds it (another
+desk consumed it) and replaced when the mirror holds a different one; a root
+note written after the last sync is kept and mirrored. A launch writes `blueprint.toml` only when it is missing;
 `/sync` (`aello mirror`) always writes this desk's, so an `aello edit`
 reaches the mirror at the next `/sync`. A launch that finds this desk's own
 unconsumed `<name>.HANDOFF.md` keeps it over a different pulled resume note
@@ -271,13 +291,17 @@ Scaffold, written only when absent. Every role: `.gitignore` lines
 local: `CHANGELOG.md`, and when `.git` exists a `.gitattributes` line
 `.githooks/* text eol=lf` (where the GitHub files below are seeded, a new
 `.gitattributes` starts with `* text=auto`, which normalises line endings for
-the whole repo), `.githooks/pre-commit` (`aello-pre-commit v5`:
+the whole repo), `.githooks/pre-commit` (`aello-pre-commit v6`:
 refuses staged provider keys and tokens (AWS, GitHub, Google, Stripe, Slack,
-Anthropic, OpenRouter and OpenAI forms), private keys, key bundles and the
-env files `.env`, `.env.production`, `.env.prod` and any `.env*.local`, in
-renamed files and paths with spaces too; `.env.example` and a checked-in
+Anthropic, OpenRouter and OpenAI forms), private keys (armored, PuTTY, or
+inside a JSON string as a service-account file holds one), SSH key files by
+name (`id_rsa`, `id_ed25519` and the like), key and certificate bundles
+(`.pem`, `.pfx`, `.p12`, `.jks`, `.keystore`, `.ppk`, `.kdbx`), credential
+files (`.netrc`, `.pgpass`, `.htpasswd`), a port-knock sequence beside the
+word "knock", and the env files `.env`, `.env.production`, `.env.prod` and
+any `.env*.local`, in renamed files and paths with spaces too; `.env.example` and a checked-in
 default such as `.env.development` pass) and `.githooks/pre-push`
-(`aello-pre-push v5`: asks `gh` whether the remote is public, by its URL and
+(`aello-pre-push v6`: asks `gh` whether the remote is public, by its URL and
 then, for an ssh remote (scp-like or `ssh://`) whose host `ssh -G` resolves to
 github.com or ssh.github.com, by the OWNER/REPO in it, so an ssh host alias such as
 `git@github-work:o/r.git` is checked too; an https URL or another host
@@ -293,9 +317,18 @@ name on the right: a value of letters and underscores only after `:` or after
 an `=` with a space beside it (`self.password = password`, `token:
 SecretStr`), or an indexed name (`secret = secrets[0]`). So `password:
 hunterhunter` needs a digit or a sign to be seen, while the same value in an
-env file's `PASSWORD=` line, with no space at the `=`, counts. Placeholders (`example`, `xxx`,
-`/home/user`, `noreply`, `git@` remotes, `.local` addresses) are judged on the
-matched text alone. Without `gh`, or when it cannot answer, it says which,
+env file's `PASSWORD=` line, with no space at the `=`, counts. A value ends at the first of `. $ ( ) ; , < >`, so a
+password holding one of those, and a keyword with more after it
+(`SECRET_KEY=`), are not seen: the hook is a backstop for the common forms,
+not a secret scanner. Placeholders (`example`, `xxx`, `noreply`, `git@`
+remotes, `.local` addresses), the accounts stock containers and CI images run
+as (`/home/user`, `/home/runner`, `/home/node`, `/home/vscode`,
+`/home/ubuntu` and the like, matched whole), image names such as
+`logo@2x.png` and package versions such as `name@1.2.3.tgz` are judged on the
+matched text alone and pass. A private key inside a JSON string counts as a
+key. An address or path you publish on purpose has no switch: edit the
+`allow=` line in `.githooks/pre-push` and delete the `aello-pre-push` marker
+in its header, and aello leaves your copy alone from then on. Without `gh`, or when it cannot answer, it says which,
 naming the OWNER/REPO it asked about or the URL, and lets the push through).
 aello replaces only its own copies, when their header carries an older
 version, and makes them executable. `core.hooksPath` is set to `.githooks`
@@ -313,15 +346,19 @@ a git repo, since GitHub reads `.github/` only at the root,
 on every push to main or master and heads the CHANGELOG's Unreleased entries),
 `.github/workflows/ci.yml` (detects Python, Node or Rust at run time, the
 Node manifest up to two levels down; tests, audits; a Python project with no
-test fails), `.github/renovate.json`. Maintainer and local: `README.md`,
+test fails; the Node steps are npm's, and a pnpm, yarn or bun project is
+skipped with a notice), `.github/renovate.json`. Maintainer and local: `README.md`,
 `CLAUDE.md`, `docs/`.
 
 contextdb: `~/.local/share/aello/contextdb` on Linux,
 `~/Library/Application Support/aello/contextdb` on macOS,
 `%APPDATA%\aello\contextdb` on Windows, or `contextdb` in config.toml. Layout
-`<project dir name>/<env name>/<timestamp>_<session id>_transcript.jsonl`,
-`_subagents/` and `_end.jsonl`. Claude Code's own transcripts stay in place.
-`aello search` reads it; nothing trims it but `aello prune`.
+`<project dir name>/<env name>/<timestamp>_<first 8 characters of the session id>_transcript.jsonl`,
+`_subagents/` and `_end.jsonl`; the full id is in the `_end.jsonl` record.
+Claude Code's own transcripts stay in place. `aello search` reads it and
+prints those 8 characters; nothing trims it but `aello prune`. Both read only
+these three kinds of file in real folders: another file there is left alone,
+and a linked folder is not followed.
 A 0.2 `~/aello/contextdb` is moved here on the first run.
 
 ## settings.json
@@ -351,7 +388,7 @@ and needs Python 3.9 or newer.
 | SessionStart | `session-start.py` | the banner; unread notes and open inbox files, counted, with the instruction to handle them in the first reply; what the launch adopted from the mirror; the resume note, consumed on a fresh start (one that is not valid UTF-8 too, bad bytes replaced), announced on resume or compact |
 | UserPromptSubmit | `user-prompt-submit.py` | the response rules; when a note arrived since the last prompt, the instruction to run `/note-read` in this reply |
 | PreToolUse, `EnterPlanMode\|ExitPlanMode` | `pre-tool-use.py` | denies plan mode |
-| PreToolUse, `Bash\|PowerShell\|Write\|Edit\|Read\|Grep` | `guard.py` | denies opening aello's `config.toml` by its path (it holds the token; `aello config` is the way in), a guard against accidents, not a barrier; `git add -A`, `-u` or `.`; `git commit -a`; `--no-verify`, `git commit -n`, and setting or unsetting `core.hooksPath` (by `git config` or a `git -c` override, in any case; reading it and `git config core.hooksPath .githooks` pass); force-push in every form (`-f`, `-uf`, `--force`, `--force-with-lease`, a `+ref`); `rebase --continue` or `checkout --ours/--theirs`; shell edits of `*.NOTE.md` (the file as a redirect target or the argument of `rm`, `mv`, `tee`, `sed -i`, or, where a command starts, PowerShell's `Remove-Item`, `Move-Item`, `Set-Content`, `Add-Content` or `Out-File`, or the aliases `ri`, `del` and `erase`); `rm -r`, or `Remove-Item -Recurse` (or `ri`, `del`, `erase`, `rd`, `rmdir` with `-r`), of an env dir (`git rm -r --cached`, which deletes nothing, passes); Write or Edit of a `*.NOTE.md` or inside the env dir outside memory (`projects/`), `commands/` and `inbox/`. The git rules read past git's global options (`-C <dir>`, `-c <key=value>` with `user.name="A B"` too, `--no-pager`, `-p`), and the shell rules apply to the PowerShell tool as to Bash. A quoted `-m` commit message, also clustered as `-sm`, is text and not checked, unless it is double-quoted and holds an unescaped `$` or backtick; `-n` counts only as commit's own short flag, so `git commit -uno` and a `-m "$(head -n 1 f)"` message pass; nor is the body of a quoted heredoc fed to `aello note`, the note's text, never run |
+| PreToolUse, `Bash\|PowerShell\|Write\|Edit\|Read\|Grep` | `guard.py` | denies opening aello's `config.toml` by its path (it holds the token; `aello config` is the way in), a guard against accidents, not a barrier; `git add -A`, `-u` or `.`; `git commit -a`; `--no-verify`, `git commit -n`, and setting or unsetting `core.hooksPath` (by `git config` or a `git -c` override, in any case; reading it and `git config core.hooksPath .githooks` pass); force-push in every form (`-f`, `-uf`, `--force`, `--force-with-lease`, a `+ref`); `rebase --continue` or `checkout --ours/--theirs`; shell edits of `*.NOTE.md` (the file as a redirect target or the argument of `rm`, `mv`, `tee`, `sed -i`, or, where a command starts, PowerShell's `Remove-Item`, `Move-Item`, `Set-Content`, `Add-Content` or `Out-File`, or the aliases `ri`, `del` and `erase`); `rm -r`, or `Remove-Item -Recurse` (or `ri`, `del`, `erase`, `rd`, `rmdir` with `-r`), of an env dir (`git rm -r --cached`, which deletes nothing, passes); `git clean -x` or `-X`, which deletes the gitignored env dir, unread notes and resume note (a `-n` dry run passes); Write or Edit of a `*.NOTE.md` or inside the env dir outside memory (`projects/`), `commands/`, `inbox/` and a skill of your own under `skills/` (aello's four are rewritten on every run). The git rules read past git's global options (`-C <dir>`, `-c <key=value>` with `user.name="A B"` too, `--no-pager`, `-p`), and the shell rules apply to the PowerShell tool as to Bash. A quoted `-m` commit message, also clustered as `-sm`, is text and not checked, unless it is double-quoted and holds an unescaped `$` or backtick; `-n` counts only as commit's own short flag, so `git commit -uno` and a `-m "$(head -n 1 f)"` message pass; nor is the body of a quoted heredoc fed to `aello note`, the note's text, never run |
 | PostToolUse, `Write\|Edit` | `handoff-check.py` | after a `*.HANDOFF.md` is written: words over 400, a missing `## Goal`, `## Done this session` or `## Next` section, anything that looks like a commit sha |
 | Notification, `idle_prompt\|permission_prompt` | `attention.py` | rings the bell in the pane's tty so tmux flags the window |
 | SessionEnd | `session-end.py` | archives the transcript and subagent transcripts to contextdb, sha256-verified |

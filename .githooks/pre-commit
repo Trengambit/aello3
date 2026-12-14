@@ -1,5 +1,5 @@
 #!/bin/sh
-# aello-pre-commit v5 — refuse to commit key material.
+# aello-pre-commit v6 — refuse to commit key material.
 #
 # Seeded by aello into every project with a .git that a maintainer, contributor
 # or local blueprint is placed in. The reason it exists here rather than in any

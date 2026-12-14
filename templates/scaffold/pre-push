@@ -1,5 +1,5 @@
 #!/bin/sh
-# aello-pre-push v5 — a public repo gets nothing that describes the owner's machines.
+# aello-pre-push v6 — a public repo gets nothing that describes the owner's machines.
 #
 # The pre-commit hook beside this one is narrow on purpose: key material and
 # nothing else, because a private repo is full of addresses and paths that are

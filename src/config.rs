@@ -20,7 +20,7 @@ pub enum Role {
     Contributor,
     /// A maintainer with no remote: commits when there is a `.git`, never pushes.
     Local,
-    /// Works alone: no /sync, nothing scaffolded.
+    /// Works alone: no /sync, no mirror, only the .gitignore lines scaffolded.
     #[default]
     Standalone,
 }

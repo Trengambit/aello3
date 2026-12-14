@@ -54,8 +54,10 @@ cd ~/my-project && aello run reviewer
 Each run creates `.claude-env-<name>/`, a Claude Code config dir with its own
 `settings.json`, hooks, skills and memory, then launches `claude` with
 `CLAUDE_CONFIG_DIR` pointed at it. The project's `.gitignore` gains
-`.claude-env-*`, `*.HANDOFF.md` and `*.NOTE.md`. The first git-role run prints
-one note: Renovate does nothing until its GitHub App is installed on the repo.
+`.claude-env-*`, `*.HANDOFF.md` and `*.NOTE.md`. The run that seeds
+`.github/renovate.json` (a maintainer's, or a contributor's with an `origin`)
+prints one note: Renovate does nothing until its GitHub App is installed on
+the repo.
 
 Claude's first lines in each pane are the hook's banner, "You are running
 under aello", naming the env and its config dir. Under the prompt sits the
@@ -120,7 +122,8 @@ In each pane, when you stop:
 and the commit subjects, what is next, what waits on you, gotchas. A hook
 checks it stays under 400 words, has the Goal, Done this session and Next
 sections, and names no commit shas (subjects instead). The next fresh
-`aello run <name>` in this project boots with the note and deletes the file.
+`aello run <name>` in this project boots with the note and deletes the file
+(a headless `aello run <name> -p ...` leaves it for the next interactive one).
 The TUI shows `handoff` on the blueprint's row, and `handoff waiting` in its
 detail pane, until then.
 
@@ -160,12 +163,20 @@ A repo's `claude-internal/`, `*.NOTE.md` and `*.HANDOFF.md` become
 instructions to an agent running with permissions bypassed, so pull and run
 only in repos you trust.
 
-Back on the first desk the next morning, `aello run coder` takes from the
-mirror whatever the other desk added or changed since this desk last synced:
-new memory notes, notes changed there while this copy stayed as last synced,
-and the resume note once. A note changed on both desks is kept and named, a
-note deleted here stays deleted, and the session is told what arrived. `aello restore coder` takes everything regardless, except a differing
-persona, which it reports. The kept note is mirrored out by that same launch,
+Back on the first desk the next morning, `git pull` (or `aello pull`) first:
+a desk that works on without it ends in a conflict on the mirror's
+`MEMORY.md` at its next `/sync`, which the skill stops at and reports. Then
+`aello run coder` takes from the mirror whatever the other desk added or
+changed since this desk last synced: new memory notes and skills of your own,
+notes changed there while this copy stayed as last synced, and the resume
+note once: the note this desk wrote goes when the other desk consumed it, and
+the other desk's own takes its place. `/sync` takes the same way before it
+writes, so a pull in an open session is not written over. A note changed on
+both desks is kept and named, and the session is told what arrived. Memory
+and your own skills are a union: a note deleted on one desk comes back from a
+desk that still has it, so delete it on each. `aello restore coder` takes
+everything regardless, the resume note included, except a differing persona,
+which it reports. The kept note is mirrored out by that same launch,
 so the other desk's version is then the committed one: `git diff` on the file
 in the mirror shows both, and `git checkout` of it followed by `aello restore
 coder` takes theirs.

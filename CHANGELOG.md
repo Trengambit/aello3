@@ -2,6 +2,65 @@
 
 ## [Unreleased]
 
+- `/sync` takes what a pull brought before it writes. In a session left open,
+  the pull at the end of one `/sync` brings the other desk's notes into the
+  mirror, and the next `/sync` wrote this env's older copies back over them,
+  pruned that desk's own skills, and recorded its new notes as already seen,
+  so no launch took them. `aello mirror` now adopts first, as a launch does.
+- The resume note survives the round trip between two desks. A note written
+  on one desk and consumed on the other was delivered again on the first, and
+  when the other desk had left its own note, the first desk kept its stale one
+  and mirrored it over. The root note is now decided against what this desk
+  last mirrored: gone when the mirror dropped it, replaced when the mirror
+  holds another, kept when it was written after the last sync.
+- A headless `aello run <name> -p ...` no longer consumes the resume note: it
+  waits for the next interactive start.
+- Git hooks v6, replacing aello's own older copies on the next run:
+  - pre-push no longer blocks the accounts stock containers and CI images run
+    as (`/home/node`, `/home/vscode`, `/home/ubuntu` and the like), image
+    names such as `logo@2x.png`, or package versions such as `name@1.2.3.tgz`.
+    The generic names are matched whole: `/home/userbob` passed as
+    `/home/user`.
+  - both hooks see a private key inside a JSON string, as a service-account
+    file holds it.
+- The guard refuses `git clean -x` and `-X`: the env dir, unread notes and the
+  resume note are gitignored, and it deleted them. It lets Claude write a
+  skill of your own under the env's `skills/`.
+- `aello prune` and `aello search` read only the three kinds of file the
+  SessionEnd hook writes, in real folders. With `contextdb` set to a shared
+  folder, prune deleted any file there named like a timestamp, and it
+  followed a linked folder out of the archive.
+- `aello config <key> ""` is refused; `aello config machine ""` made routed
+  notes sign as `<env>@`. `aello config --unset machines.<m>.note`, the key
+  the help names, removes the machine instead of failing.
+- `aello run` warns when `python3` is older than 3.9, which three hooks need.
+  It only checked that one runs.
+- The TUI's add and edit form shows every field on an 80x24 terminal. It hid
+  the Effort field and every error there. `L` says when a login was cancelled
+  instead of `Login saved.`
+- `aello unarchive` into a project that moved while archived brings the env's
+  memory and sessions to the new path on the next run. An archived mirror copy
+  is dropped only when the env returns to the project it left.
+- `aello restore` in a moved project that owns an outside mirror follows the
+  move before it asks who the owner is. `aello edit --rename` names a
+  registered project it could not reach, and accepts an outside mirror that
+  another desk's rename already moved.
+- A launch with no record of its last sync names each note that differs from
+  the mirror, with the way to take the mirror's. It mirrored this env's copy
+  over the other without a word.
+- A `placements.json` that does not parse is left as it is, with a note. It
+  was replaced by one holding a single entry.
+- The seeded `ci.yml` skips a pnpm, yarn or bun project with a notice. It
+  failed every push there, saying no lockfile was committed.
+- Docs corrected against the code: memory and your own skills are a union
+  across desks, so a deletion takes deleting on each; pull before working on
+  another desk; `aello restore` replaces the resume note; a config save drops
+  comments and unknown keys; the session archive's file names carry the first
+  8 characters of the session id; everything pre-commit refuses is listed; the
+  pre-push hook's limits are stated; `aello edit --help` describes `--model`
+  and `--claude-md`; the Renovate note comes with the run that seeds its
+  config.
+
 ## [0.3.39] — 2026-12-14
 
 - A release's page on GitHub lists that version's CHANGELOG entries. It carried

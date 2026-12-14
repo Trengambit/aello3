@@ -193,7 +193,8 @@ commit shas (use subjects). Move lasting facts into memory, not the note.
 **"note: N memory note(s) in claude-internal/<name>/memory are not in this
 env".** The mirror holds another desk's notes. `aello restore <name>` adopts
 them, or `git rm` one to drop it. Memory is never pruned from the mirror
-automatically.
+automatically, and it is a union across desks: a note another desk's env still
+holds is mirrored again by that desk, so drop it there too.
 
 **"Persona differs from the mirror and was kept."** `aello restore` does not
 replace a persona. The printed `aello persona <name> --from
@@ -206,8 +207,10 @@ changed it since the last sync. Merge by hand, then `/sync`.
 this env".** The env has no hash record (`.aello-mirrored.json`): an older
 aello made it, or the file was removed. Without it launch can't tell another
 desk's note from one this env deleted, or a new resume note from one already
-consumed. It records the mirror and takes nothing. `aello restore <name>`
-takes them.
+consumed. It records the mirror and takes nothing; a note that exists on both
+sides with different text is named, and this env's copy is mirrored over the
+other. The mirror's is the committed one: `git checkout` the named file in
+the mirror, then `aello restore <name>`, takes it.
 
 **`aello pull` did not create a blueprint.** It reads `blueprint.toml` from
 each `claude-internal/<name>/`, written by `/sync` since 0.3.6. Run `/sync`
@@ -268,7 +271,11 @@ A `renovate.json` seeded before 0.3.30 has no automerge: add `"automerge":
 true` to its minor and patch rule to get it.
 
 **CI fails with "package.json with no committed package-lock.json".** The
-seeded `ci.yml` installs from the lock on purpose. Commit one.
+seeded `ci.yml` installs from the lock on purpose. Commit one. Its Node steps
+are npm's: a project with a `pnpm-lock.yaml`, `yarn.lock` or bun lockfile and
+no `package-lock.json` is skipped with a notice, and a `ci.yml` seeded before
+0.3.40 fails there instead. Add that project's own install, test and audit
+steps to the file.
 
 **CI fails with "no tests collected".** The seeded `ci.yml` runs pytest in
 every Python project and treats an empty collection as the finding. Add one
@@ -277,7 +284,7 @@ test, or delete the workflow if the repo does not want CI.
 **`.githooks/pre-commit` or `pre-push` changed after `aello run`.** aello
 replaces its own copy when the header's `aello-pre-commit v<N>` or
 `aello-pre-push v<N>` is older than the one it ships (now
-`aello-pre-commit v5` and `aello-pre-push v5`), and makes its copy executable
+`aello-pre-commit v6` and `aello-pre-push v6`), and makes its copy executable
 when it is not, as after a commit from Windows. To keep your edits, delete
 that header line; aello then never replaces the file.
 

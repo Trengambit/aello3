@@ -54,8 +54,10 @@ enum Cmd {
         /// Also moves the env dir, mirror and root notes in every project it was run in.
         #[arg(long)]
         rename: Option<String>,
+        /// default, opus, sonnet, haiku, fable or a full claude-* id.
         #[arg(long)]
         model: Option<String>,
+        /// coder, none, custom or a file path.
         #[arg(long)]
         claude_md: Option<String>,
         #[arg(long, value_enum)]

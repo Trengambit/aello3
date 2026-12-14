@@ -63,8 +63,8 @@ const SUPERSEDED_SEEDS: [(&str, &str, &str); 3] = [
 ];
 /// (hook, text, header marker, version): replaced only when the project's copy carries an older marker.
 const GIT_HOOKS: &[(&str, &str, &str, u32)] = &[
-    ("pre-commit", include_str!("../templates/scaffold/pre-commit"), "aello-pre-commit v", 5),
-    ("pre-push", include_str!("../templates/scaffold/pre-push"), "aello-pre-push v", 5),
+    ("pre-commit", include_str!("../templates/scaffold/pre-commit"), "aello-pre-commit v", 6),
+    ("pre-push", include_str!("../templates/scaffold/pre-push"), "aello-pre-push v", 6),
 ];
 /// Written only when absent, for roles with a remote.
 const GIT_SCAFFOLD: &[(&str, &str)] = &[
