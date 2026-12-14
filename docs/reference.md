@@ -292,8 +292,8 @@ Option<&str>` and `token: string | null;` are not reported, nor is an unquoted
 name on the right: a value of letters and underscores only after `:` or after
 an `=` with a space beside it (`self.password = password`, `token:
 SecretStr`), or an indexed name (`secret = secrets[0]`). So `password:
-hunterhunter` needs a digit or a sign to be seen, while `PASSWORD=hunterhunter`
-counts. Placeholders (`example`, `xxx`,
+hunterhunter` needs a digit or a sign to be seen, while the same value in an
+env file's `PASSWORD=` line, with no space at the `=`, counts. Placeholders (`example`, `xxx`,
 `/home/user`, `noreply`, `git@` remotes, `.local` addresses) are judged on the
 matched text alone. Without `gh`, or when it cannot answer, it says which,
 naming the OWNER/REPO it asked about or the URL, and lets the push through).

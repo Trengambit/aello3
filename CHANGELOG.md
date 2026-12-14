@@ -98,8 +98,8 @@
     line. An unquoted value of letters and underscores only is now read as a
     name after `:` or after an `=` with a space beside it, and so is an
     indexed name. So `password: hunterhunter` needs a digit or a sign to be
-    seen. `PASSWORD=hunterhunter`, a quoted value and anything that starts
-    like a provider key count as before.
+    seen. The same value in an env file's `PASSWORD=` line, a quoted value and
+    anything that starts like a provider key count as before.
   - both hooks know OpenAI keys (`sk-proj-…`, `sk-svcacct-…`, `sk-admin-…`
     and the older `sk-…` of letters and digits).
   - pre-commit also refuses `.env.<anything>.local`; `.env.development` and
