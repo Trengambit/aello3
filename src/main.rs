@@ -492,7 +492,8 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
     if token.is_some() {
         place::mark_onboarded(&env)?;
         use std::io::IsTerminal;
-        if cfg.plan.is_none() && std::io::stdin().is_terminal() {
+        // A headless run's stdout is Claude's: the question waits for an interactive one.
+        if cfg.plan.is_none() && prompt.is_none() && std::io::stdin().is_terminal() {
             cfg.plan = Some(ask_plan()?);
         }
     } else if !env.join(".credentials.json").exists() {

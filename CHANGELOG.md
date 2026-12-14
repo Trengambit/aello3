@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- A headless `aello run <name> -p ...` no longer asks which plan the login is
+  on. With a token set, no plan recorded and a terminal on stdin, the question
+  was printed to stdout, into the output a `-p` run promises is Claude's only,
+  and the run waited for an answer nobody saw. The next interactive run asks.
 - Docs: the ssh note route is written with the other machine's full path,
   `ssh vps ~/.local/bin/aello note {env} --from {from}`. The bare `aello` the
   guide and reference showed is not found on a stock Ubuntu or Debian, where a
