@@ -37,14 +37,14 @@ HOOKS_PATH = (GIT + r"-c\s*[\"']?(?i:core\.hookspath)\s*=|"
 PS_START = r"(?:^|[;|&({\n\"']|\b(?:pwsh|powershell)(?:\.exe)?(?:\s+-\w+)*\s|\bcmd(?:\.exe)?\s+/{1,2}[cCkK]\s)\s*"
 
 BASH_RULES = [
-    (GIT + r"add\b[^\n;|&]*(\s-A\b|\s--all\b|\s-u\b|\s--update\b|\s\.(\s|$|[;|&)]))", "stage by explicit path, never `git add -A`, `-u` or `.`"),
+    (GIT + r"add\b[^\n;|&]*(\s-[a-zA-Z]*[Au][a-zA-Z]*\b|\s--all\b|\s--update\b|\s\.(\s|$|[;|&)]))", "stage by explicit path, never `git add -A`, `-u` or `.`"),
     (GIT + r"commit\b[^\n;|&]*(\s-a\b|\s-am\b|\s-qam\b|\s-[a-zA-Z]*a[a-zA-Z]*m?\b.*|\s--all\b)", "commit staged paths only, never `git commit -a`"),
     # `-n` alone or after commit's boolean shorts; a `$(...)` on the line is skipped whole.
     (r"\s--no-verify\b|" + GIT + r"commit\b(?:[^\n;|&()]|\([^()\n]*\))*\s-[apioqvsez]*n[a-zA-Z]*\b|" + HOOKS_PATH, "never `--no-verify`, `-n`, or setting or unsetting `core.hooksPath` (`.githooks` aside): a blocked commit means the pre-commit hook found key material"),
     (GIT + r"push\b[^\n;|&]*(\s-[a-zA-Z]*f[a-zA-Z]*\b|\s--force\b|\s--force-with-lease\b|\s\+[^\s;|&])", "never force-push"),
     (GIT + r"rebase\s+--continue\b|" + GIT + r"checkout\s+--(ours|theirs)\b", "never resolve a rebase inside a session: `git rebase --abort` and report the files"),
     (r"(>>?\s*[^\s;|&<>]*|(?:\b(?:rm|mv|tee|sed\s+-i)|" + PS_START + r"(?i:Remove-Item|ri|del|erase|Move-Item|Set-Content|Add-Content|Out-File))\s[^\n;|&]*)\.NOTE\.md\b", "never edit or delete a `*.NOTE.md` by hand; `aello note` writes them and `aello note --take` moves them"),
-    (r"\brm\s+(?![^\n;|&]*\s--cached\s[^\n;|&]*\.claude-env-)(-[a-zA-Z]*r[a-zA-Z]*\s+)[^\n;|&]*\.claude-env-|" + PS_START + r"(?i:(?:Remove-Item|ri|del|erase|rd|rmdir)(?=[^\n;|&]*\s-r\w*)\s[^\n;|&]*\.claude-env-)", "never delete an env dir; `aello remove` or the user does that"),
+    (r"\brm\s+(?!(?:[^\n;|&]*\s)?--cached\s[^\n;|&]*\.claude-env-)(?:[^\n;|&]*\s)?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\s+[^\n;|&]*\.claude-env-|" + PS_START + r"(?i:(?:Remove-Item|ri|del|erase|rd|rmdir)(?=[^\n;|&]*\s-r\w*)\s[^\n;|&]*\.claude-env-)", "never delete an env dir; `aello remove` or the user does that"),
 ]
 
 # config.toml in aello's config dir on Linux, macOS and Windows, or that dir itself.

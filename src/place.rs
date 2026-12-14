@@ -2382,6 +2382,9 @@ mod tests {
         assert!(!denied("Bash", serde_json::json!({"command": "rm -rf /tmp/scratch && ls .claude-env-dev/projects"})));
         // Untracking one deletes nothing: aello's own refusal of a committed env dir says to run it.
         assert!(!denied("Bash", serde_json::json!({"command": "git rm -r --cached .claude-env-dev"})));
+        assert!(!denied("Bash", serde_json::json!({"command": "git rm --cached -r .claude-env-dev"})));
+        assert!(!denied("Bash", serde_json::json!({"command": "git add -f vendor/Aux.txt && git add -p src"})));
+        assert!(!denied("Bash", serde_json::json!({"command": "rm -f notes.txt .claude-env-dev.bak"})));
         assert!(denied("Bash", serde_json::json!({"command": "rm -rf .claude-env-dev x--cached"})));
         assert!(denied("Bash", serde_json::json!({"command": "rm -r .claude-env-dev --cached"})));
         assert!(denied("Bash", serde_json::json!({"command": "rm -r .claude-env-dev # git rm --cached"})));
@@ -2437,6 +2440,15 @@ mod tests {
             "git -C /p rebase --continue",
             "git -c user.name=\"A B\" commit -am x",
             "git -c 'user.name=A B' commit -am x",
+            // -A or -u inside a cluster, and rm's other spellings of recursive.
+            "git add -Av",
+            "git add -vA",
+            "git add -fu src",
+            "rm -Rf .claude-env-dev",
+            "rm -R .claude-env-dev",
+            "rm -f -r .claude-env-dev",
+            "rm -v -rf /p/.claude-env-dev",
+            "rm --recursive --force .claude-env-dev",
         ] {
             assert!(denied("Bash", serde_json::json!({"command": cmd})), "{cmd}");
         }

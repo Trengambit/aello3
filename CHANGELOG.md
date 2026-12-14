@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The guard also stops the other everyday spellings of two things it already
+  refused: deleting an env dir with `rm -R`, `rm -Rf`, `rm -f -r` or `rm
+  --recursive`, and staging everything with `-A` or `-u` inside a flag cluster.
+  `git rm --cached -r` on an env dir stays allowed in either flag order.
 - `aello restore` in a moved project follows the move first. It created the new
   path's folder, so the next run found nothing to take and the old path's
   sessions stayed behind without a word.
