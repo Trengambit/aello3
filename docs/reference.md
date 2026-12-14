@@ -296,7 +296,7 @@ project (a fresh clone, say), prints `note: aello's git hooks in
 `VERSION` (`0.1.0`), and, only at a repo root or in a project that is not yet
 a git repo, since GitHub reads `.github/` only at the root,
 `.github/workflows/version.yml` (bumps the patch
-on every push to main and heads the CHANGELOG's Unreleased entries),
+on every push to main or master and heads the CHANGELOG's Unreleased entries),
 `.github/workflows/ci.yml` (detects Python, Node or Rust at run time, the
 Node manifest up to two levels down; tests, audits; a Python project with no
 test fails), `.github/renovate.json`. Maintainer and local: `README.md`,

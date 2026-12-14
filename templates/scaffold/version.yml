@@ -1,13 +1,14 @@
 name: version
 
-# Auto-bump the patch in VERSION on every push to main, then commit it back with
+# Auto-bump the patch in VERSION on every push to main (or master, which a
+# stock `git init` still names the first branch), then commit it back with
 # [skip ci] so the bump commit does not re-trigger this workflow (GITHUB_TOKEN
 # pushes never do). Seeded by aello — stack-agnostic; VERSION is a plain x.y.z
 # file. If CHANGELOG.md has entries under `## [Unreleased]`, they are headed with
 # the new version too. Bump minor/major by hand in VERSION for bigger releases.
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
@@ -24,8 +25,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref_name }}
       - name: bump patch in VERSION
+        env:
+          BRANCH: ${{ github.ref_name }}
         run: |
           cur=$(cat VERSION 2>/dev/null || echo 0.0.0)
           IFS=. read -r MA MI PA <<< "$cur"
@@ -39,4 +42,4 @@ jobs:
           git config user.name  "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git commit -am "release: v$new [skip ci]"
-          git push origin main
+          git push origin "HEAD:$BRANCH"

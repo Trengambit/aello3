@@ -1963,6 +1963,14 @@ mod tests {
         assert!(!ok && out.contains("b.md contains") && !out.contains("a.md contains"), "{out}");
     }
 
+    /// A stock `git init` names the branch master: the seeded workflow must fire there too.
+    #[test]
+    fn the_seeded_version_workflow_follows_main_or_master() {
+        let (_, text) = GIT_SCAFFOLD.iter().find(|(path, _)| path.ends_with("version.yml")).unwrap();
+        assert!(text.contains("branches: [main, master]"), "{text}");
+        assert!(!text.contains("ref: main") && !text.contains("origin main"), "{text}");
+    }
+
     #[test]
     fn contributor_scaffolds_github_files_only_with_an_origin() {
         let dir = tempfile::tempdir().unwrap();

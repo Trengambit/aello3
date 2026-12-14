@@ -59,7 +59,8 @@ login is on, then asks for a first blueprint: name, model, persona, role.
 
 The role decides what aello writes into a project. A maintainer, init's
 default, gets `CHANGELOG.md`, `CLAUDE.md`, `README.md`, `docs/`, `VERSION`, a
-workflow that releases on every push to main, CI, a Renovate config that merges
+workflow that bumps `VERSION` and heads the CHANGELOG on every push to main
+(or master), CI, a Renovate config that merges
 minor and patch updates itself, and git hooks; its first `/sync` creates a
 private GitHub repo when there is no `origin`. A standalone blueprint writes
 only three `.gitignore` lines. The [guide](docs/guide.md#morning-two-blueprints)
@@ -70,6 +71,10 @@ commits and pushes without asking, within the rules below. Then:
 cd ~/my-project
 aello run coder
 ```
+
+For every role but standalone the project should be a git repo (`git init`
+first for a new one): aello never creates one, and it seeds its git hooks only
+where `.git` exists.
 
 Claude starts in `~/my-project`, with `.claude-env-coder/` as its config dir.
 Its first lines say it runs under aello. Work as usual. When you stop for the

@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- The seeded `version.yml` also runs on `master`. A stock `git init` still
+  names the first branch master, and the workflow fired on main only, so a
+  new project following the guide never got a version bump. It now triggers
+  on both and pushes back to the branch it ran on. A project that already has
+  the file keeps its own: add `master` to `branches:` there by hand.
+
 - Git hooks v5, replacing aello's own older copies on the next run:
   - pre-push no longer blocks ordinary Python on a public repo. A bare name on
     the right of a credential word (`self.password = password`, `token =
