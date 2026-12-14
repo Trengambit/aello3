@@ -51,7 +51,7 @@ enum Cmd {
     /// Edit a blueprint. Changes reach an env on its next run.
     Edit {
         name: String,
-        /// Also moves the env dir, mirror and root notes in every project it was run in.
+        /// Also moves the env dir, mirror and root notes in every project that holds its env dir, and names the others.
         #[arg(long)]
         rename: Option<String>,
         /// default, opus, sonnet, haiku, fable or a full claude-* id.
@@ -390,13 +390,12 @@ fn edit(
         bail!("nothing to change — pass --rename, --model, --claude-md, --role, --effort or --mirror-dir");
     }
     // rename_everywhere would leave it there, and the next run would adopt it as this env's.
-    // With no mirror under the old name, another desk's rename already moved it: that one is this env's.
+    // With an env on this machine and no mirror under the old name, another desk's rename already
+    // moved it: that one is this env's. A blueprint that never ran here has no mirror there either.
     if let (Some(new), Some(root)) = (&rename, &bp.mirror_root) {
         let cwd = std::env::current_dir()?;
-        if !new.eq_ignore_ascii_case(name)
-            && place::mirror_dir(&cwd, new, Some(root)).exists()
-            && place::mirror_dir(&cwd, name, Some(root)).exists()
-        {
+        let renamed_elsewhere = !place::mirror_dir(&cwd, name, Some(root)).exists() && !notes::placements(name, &cwd).is_empty();
+        if !new.eq_ignore_ascii_case(name) && place::mirror_dir(&cwd, new, Some(root)).exists() && !renamed_elsewhere {
             bail!("a mirror for '{new}' already exists in {root} — move it away first, or pick another name");
         }
     }
@@ -414,6 +413,8 @@ fn edit(
 /// named so the user can move it by hand; the config already carries the new name.
 fn rename_everywhere(old: &str, new: &str, mirror_root: Option<&str>) -> Result<()> {
     let here = std::env::current_dir()?;
+    // Asked first: after the loop below, no project holds an env dir under the old name.
+    let away = notes::former_placements(old);
     for project in notes::placements(old, &here) {
         match place::rename_placed(&project, old, new) {
             Ok(true) => println!("Moved the env dir and mirror in {} to '{new}'.", project.display()),
@@ -426,7 +427,7 @@ fn rename_everywhere(old: &str, new: &str, mirror_root: Option<&str>) -> Result<
             ),
         }
     }
-    for away in notes::former_placements(old) {
+    for away in away {
         eprintln!(
             "note: {} ran '{old}' and holds no env dir now. If it comes back, move its {} to {} by hand before running '{new}' there.",
             away.display(),
@@ -526,13 +527,24 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
         }
     }
     // Every hook runs under it; without it Claude Code only logs each failure.
-    // Windows' Store alias runs, then fails: the exit status counts too. Three hooks need 3.9 (str.removeprefix).
-    match std::process::Command::new(place::python()).args(["-c", "import sys; print(sys.version_info >= (3, 9))"]).output() {
-        Ok(o) if o.status.success() && o.stdout.starts_with(b"True") => {}
-        Ok(o) if o.status.success() => eprintln!(
-            "warning: {} is older than 3.9 — three of aello's hooks (the session start, the prompt rules, the transcript archive) will fail",
-            place::python()
-        ),
+    // Windows' Store alias runs, then fails: the exit status counts too. Three hooks need 3.9
+    // (str.removeprefix); before 3.6 none parses. The last line counts: a wrapper may print first.
+    match std::process::Command::new(place::python()).args(["-c", "import sys; print('%d.%d' % sys.version_info[:2])"]).output() {
+        Ok(o) if o.status.success() => {
+            let out = String::from_utf8_lossy(&o.stdout);
+            let version = out.lines().last().unwrap_or_default().trim();
+            let parsed = version.split_once('.').and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)));
+            match parsed {
+                Some(v) if v < (3, 6) => {
+                    eprintln!("warning: {} is Python {version} — aello's hooks (the guard too) need 3.9 and will not run", place::python())
+                }
+                Some(v) if v < (3, 9) => eprintln!(
+                    "warning: {} is Python {version}, older than 3.9 — the session start, the prompt rules and the transcript archive hooks will fail",
+                    place::python()
+                ),
+                _ => {}
+            }
+        }
         _ => eprintln!("warning: {} is not on PATH — aello's hooks (the guard too) will not run", place::python()),
     }
     if let Err(e) = cfg.migrate_contextdb() {
@@ -645,7 +657,7 @@ fn config_cmd(key: Option<&str>, value: Option<&str>, unset: bool) -> Result<()>
             let stored = config::lookup(&config::shown(&cfg)?, key).and_then(|s| s.as_str().map(str::to_string));
             println!("{key} = {} (applies on each env's next launch)", stored.as_deref().unwrap_or(v))
         }
-        None => println!("{key} removed"),
+        None => println!("{} removed", key.strip_prefix("machines.").and_then(|k| k.strip_suffix(".note")).map_or(key.to_string(), |m| format!("machines.{m}"))),
     }
     Ok(())
 }

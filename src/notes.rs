@@ -47,7 +47,11 @@ fn save_registry(reg: &Registry) {
     let (Ok(path), Ok(text)) = (registry_path(), serde_json::to_string_pretty(reg)) else { return };
     // A registry that does not parse is left alone, like every file aello cannot read.
     if std::fs::read_to_string(&path).is_ok_and(|t| !t.trim().is_empty() && serde_json::from_str::<Registry>(&t).is_err()) {
-        eprintln!("note: {} is not valid JSON and is left as it is: fix or delete it, placements are not recorded meanwhile", path.display());
+        eprintln!(
+            "note: {} cannot be read as a placements list and is left as it is: fix or delete it. Meanwhile placements are not \
+             recorded, and a blueprint with a --mirror-dir takes every project for its mirror's owner",
+            path.display()
+        );
         return;
     }
     let tmp = path.with_extension(format!("json.{}", std::process::id()));

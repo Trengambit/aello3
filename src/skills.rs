@@ -283,7 +283,7 @@ Persona and memory load on their own — don't point at them.
 ```
 
 Point at other envs' notes and long outputs by path; don't copy them in. Never put credentials in it. \
-Then reply in one line with the path. Where this env has a `/sync` and the user runs it next, this note rides along to the mirror.
+Then reply in one line with the path. Where this env keeps a mirror and the user runs `/sync` next, this note rides along to it.
 ",
         fm = frontmatter(
             "handoff",

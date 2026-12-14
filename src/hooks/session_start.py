@@ -48,11 +48,13 @@ except OSError:
 
 adopted = os.path.join(env_dir, ".aello-adopted")
 try:
+    if os.environ.get("AELLO_HEADLESS"):
+        raise OSError  # `aello run -p`: it waits for the next interactive start, like the resume note
     with open(adopted, encoding="utf-8") as f:
         body = f.read().strip()
     os.remove(adopted)
     if body:
-        parts.append(f"## Taken from the mirror at launch\n\n{body}\n\nTell the user in one line what arrived.")
+        parts.append(f"## The mirror at launch\n\n{body}\n\nTell the user in one line what it says.")
 except Exception:
     pass
 

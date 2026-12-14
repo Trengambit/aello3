@@ -901,28 +901,37 @@ pub fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>, 
         state.insert(rel.clone(), mirror_hash.clone());
     }
 
-    let (mut handoff, mut consumed) = (false, false);
+    let (mut handoff, mut consumed, mut stale) = (false, false, false);
     let dest = handoff_path(project, name);
-    let local = read_existing_bytes(&dest)?.map(|b| digest(&b));
+    let here = read_existing_bytes(&dest)?;
+    let local = here.as_deref().map(digest);
     let seen = state.get(MIRRORED_HANDOFF).cloned();
+    // The note here is the one this desk mirrored, and the mirror's history held it and moved on:
+    // only then is a different or missing note there another desk's doing. A switched branch, or a
+    // mirror change that was discarded, shows an older mirror, and the note here is the newer.
+    let passed_on = || local == seen && here.as_deref().is_some_and(|b| mirror_once_held(&src, b));
     match read_existing_bytes(&src.join(MIRRORED_HANDOFF))? {
         Some(bytes) => {
             let h = digest(&bytes);
             let moved = !first && seen.as_ref() != Some(&h);
-            // No note here, or the one this desk already mirrored: the pulled one is the newer.
-            if moved && (local.is_none() || local == seen) {
+            if moved && (local.is_none() || passed_on()) {
                 refuse_link(&dest)?;
                 std::fs::write(&dest, &bytes).context("could not adopt the resume note")?;
                 handoff = true;
+            } else if moved && local == seen {
+                stale = true;
             } else if moved && local.as_ref() != Some(&h) {
                 // This desk's unconsumed note, written after its last sync, is mirrored over the pulled one.
                 kept.push(MIRRORED_HANDOFF.into());
+            } else if first && local.as_ref().is_some_and(|l| l != &h) {
+                // With no note here, the mirror's may be one a 0.2 env consumed long ago: nothing is said.
+                unsure.push(MIRRORED_HANDOFF.into());
             }
             state.insert(MIRRORED_HANDOFF.into(), h);
         }
         None => {
             // The mirror held this desk's note and no longer does: another desk consumed it and synced.
-            if !first && local.is_some() && local == seen {
+            if !first && passed_on() {
                 refuse_link(&dest)?;
                 remove_if_present(&dest)?;
                 consumed = true;
@@ -934,10 +943,13 @@ pub fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>, 
     if state != before {
         save_mirror_state(env, &state)?;
     }
-    if taken.is_empty() && kept.is_empty() && unsure.is_empty() && !handoff && !consumed {
+    if taken.is_empty() && kept.is_empty() && unsure.is_empty() && !handoff && !consumed && !stale {
         return Ok(());
     }
-    let mut lines = vec![format!("Taken from {} (another desk's /sync):", src.display())];
+    let mut lines = vec![];
+    if handoff || consumed || !taken.is_empty() {
+        lines.push(format!("Taken from {} (another desk's /sync):", src.display()));
+    }
     if handoff && launch {
         lines.push("- the resume note, delivered as this session's handoff".into());
     } else if handoff {
@@ -950,6 +962,14 @@ pub fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>, 
         ));
     }
     lines.extend(taken.iter().map(|r| format!("- {r}")));
+    if stale {
+        lines.push(format!(
+            "Kept {} here and mirrored it: {} holds another resume note, but its history does not show this one replaced \
+             (a switched branch, or a mirror change that was discarded).",
+            dest.file_name().unwrap_or_default().to_string_lossy(),
+            src.display()
+        ));
+    }
     if !unsure.is_empty() {
         lines.push(format!(
             "This env has no record of its last sync, so these differ from the mirror in an unknown direction. This env's copy \
@@ -968,10 +988,37 @@ pub fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>, 
     let text = lines.join("\n") + "\n";
     eprint!("{text}");
     // The next session start reads it out; a /sync's own output already reached the session.
+    // One a headless run left unread stays in front of it.
     if launch {
-        std::fs::write(env.join(ADOPTED_NOTE), text)?;
+        let earlier = read_existing(&env.join(ADOPTED_NOTE))?.unwrap_or_default();
+        std::fs::write(env.join(ADOPTED_NOTE), earlier + &text)?;
     }
     Ok(())
+}
+
+/// Whether the history of the mirror's repo, on the branch checked out, held exactly `note` as
+/// the resume note. False outside a git repo, and for a note that was never committed.
+fn mirror_once_held(mirror: &Path, note: &[u8]) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let git = || {
+        let mut c = Command::new("git");
+        c.arg("-C").arg(mirror).stderr(Stdio::null());
+        c
+    };
+    // --path: the blob as git stores it, line endings converted the way the repo's attributes say.
+    let hashed = git().args(["hash-object", &format!("--path={MIRRORED_HANDOFF}"), "--stdin"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
+    let Ok(mut child) = hashed else { return false };
+    let wrote = child.stdin.take().is_some_and(|mut i| i.write_all(note).is_ok());
+    let Ok(out) = child.wait_with_output() else { return false };
+    let blob = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !wrote || !out.status.success() || blob.is_empty() {
+        return false;
+    }
+    git()
+        .args(["log", "-n", "1", "--format=%H", &format!("--find-object={blob}"), "--", MIRRORED_HANDOFF])
+        .output()
+        .is_ok_and(|o| o.status.success() && !o.stdout.is_empty())
 }
 
 /// Seed a brand-new env dir from the mirror (fresh clone on another machine).
@@ -1018,9 +1065,6 @@ pub fn restore(project: &Path, env: &Path, name: &str, root: Option<&str>) -> Re
         );
     }
     refuse_mirror_links(project, name, root)?;
-    if env.is_dir() {
-        follow_move(env, project, name)?;
-    }
     merge(&src.join("memory"), &memory_dir(env, project))?;
     merge(&src.join("skills"), &env.join("skills"))?;
     merge(&src.join("commands"), &env.join("commands"))?;
@@ -1808,33 +1852,98 @@ mod tests {
     fn a_resume_note_another_desk_consumed_or_replaced_is_not_delivered_again() {
         let dir = tempfile::tempdir().unwrap();
         let project = dir.path();
+        let (git, commit) = mirror_repo(project);
         let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
         let (root, mirrored) = (handoff_path(project, "dev"), project.join("claude-internal/dev/handoff.md"));
         let launch = || place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        // /handoff and /sync here, then the commit that /sync makes.
         let handoff_and_sync = |text: &str| {
             std::fs::write(&root, text).unwrap();
             mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+            commit();
         };
-        // The other desk consumed it and synced: the mirror no longer holds it.
+        let _ = &git;
+        // The other desk consumed it and synced: the pulled mirror no longer holds it.
         handoff_and_sync("H1");
         std::fs::remove_file(&mirrored).unwrap();
+        commit();
         launch();
         assert!(!root.exists());
         // The other desk consumed it and left its own.
-        handoff_and_sync("H1");
+        handoff_and_sync("H1 again");
         std::fs::write(&mirrored, "H2 from the other desk").unwrap();
+        commit();
         launch();
         assert_eq!(std::fs::read_to_string(&root).unwrap(), "H2 from the other desk");
         // A note written here after the sync is newer than anything the other desk saw.
         handoff_and_sync("H3");
         std::fs::write(&root, "H4, written after the sync").unwrap();
         std::fs::remove_file(&mirrored).unwrap();
+        commit();
         launch();
         assert_eq!(std::fs::read_to_string(&root).unwrap(), "H4, written after the sync");
         // With nothing from another desk, a launch leaves this desk's note alone.
         handoff_and_sync("H5");
         launch();
         assert_eq!(std::fs::read_to_string(&root).unwrap(), "H5");
+    }
+
+    /// The mirror also changes when a branch is switched or a change to it is discarded. That is an
+    /// older mirror, not another desk's word: the note here is neither replaced nor removed.
+    #[test]
+    fn a_resume_note_survives_a_switched_branch_and_a_discarded_mirror_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let (git, commit) = mirror_repo(project);
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let root = handoff_path(project, "dev");
+        let launch = || place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let handoff_and_sync = |text: &str| {
+            std::fs::write(&root, text).unwrap();
+            mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+            commit();
+        };
+        commit();
+        git(&["branch", "no-note"]);
+        handoff_and_sync("H3");
+        git(&["branch", "feature"]);
+        handoff_and_sync("H5");
+        // A branch made when the mirror held H3.
+        git(&["checkout", "-q", "feature"]);
+        launch();
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), "H5");
+        let said = std::fs::read_to_string(env.join(ADOPTED_NOTE)).unwrap();
+        assert!(said.contains("Kept dev.HANDOFF.md here") && !said.contains("Taken from"), "{said}");
+        // The launch mirrored H5 there; that change is discarded, uncommitted.
+        git(&["checkout", "-q", "--", "claude-internal"]);
+        launch();
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), "H5");
+        // A branch whose mirror holds no resume note.
+        git(&["checkout", "-q", "--", "claude-internal"]);
+        git(&["checkout", "-q", "no-note"]);
+        launch();
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), "H5");
+    }
+
+    /// A git repo at `project`: `git(args)`, and a commit of the mirror as it stands, which is
+    /// what a /sync here, or a pull of another desk's, leaves behind.
+    fn mirror_repo(project: &Path) -> (impl Fn(&[&str]) + '_, impl Fn() + '_) {
+        let git = move |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(project)
+                .args(["-c", "user.name=t", "-c", "user.email=t@aello.local", "-c", "core.hooksPath=/dev/null"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        git(&["init", "-q"]);
+        let commit = move || {
+            git(&["add", "claude-internal"]);
+            git(&["commit", "-q", "--allow-empty", "-m", "sync"]);
+        };
+        (git, commit)
     }
 
     /// An env with no record of its last sync cannot tell which side is newer: it says which files differ.
@@ -1845,10 +1954,14 @@ mod tests {
         let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
         std::fs::write(memory_dir(&env, project).join("n.md"), "this env's").unwrap();
         std::fs::write(project.join("claude-internal/dev/memory/n.md"), "the mirror's").unwrap();
+        std::fs::write(handoff_path(project, "dev"), "this env's note").unwrap();
+        std::fs::write(project.join("claude-internal/dev/handoff.md"), "the mirror's note").unwrap();
         std::fs::remove_file(env.join(MIRROR_STATE)).unwrap();
         place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
         let said = std::fs::read_to_string(env.join(ADOPTED_NOTE)).unwrap();
-        assert!(said.contains("no record of its last sync") && said.contains("- memory/n.md"), "{said}");
+        assert!(said.contains("no record of its last sync") && said.contains("- memory/n.md") && said.contains("- handoff.md"), "{said}");
+        assert!(!said.contains("Taken from"), "{said}");
+        assert_eq!(std::fs::read_to_string(handoff_path(project, "dev")).unwrap(), "this env's note");
     }
 
     /// /handoff writes the root note after the last launch mirrored it: the root one is the newer.
@@ -2548,11 +2661,15 @@ mod tests {
             assert!(run(source).contains("Handoff waiting"), "{source}");
             assert_eq!(std::fs::read_to_string(&handoff).unwrap(), "resume here", "{source}");
         }
-        // `aello run -p` is not the session the note was written for.
-        assert!(!run_as("startup", true).contains("resume here"));
+        // `aello run -p` is not the session the note was written for, nor the one to hear what the launch took.
+        std::fs::write(env.join(ADOPTED_NOTE), "- memory/n.md\n").unwrap();
+        let headless = run_as("startup", true);
+        assert!(!headless.contains("resume here") && !headless.contains("memory/n.md"), "{headless}");
         assert_eq!(std::fs::read_to_string(&handoff).unwrap(), "resume here");
-        assert!(run("startup").contains("resume here"));
-        assert!(!handoff.exists());
+        assert!(env.join(ADOPTED_NOTE).exists());
+        let fresh = run("startup");
+        assert!(fresh.contains("resume here") && fresh.contains("memory/n.md"), "{fresh}");
+        assert!(!handoff.exists() && !env.join(ADOPTED_NOTE).exists());
     }
 
     #[test]

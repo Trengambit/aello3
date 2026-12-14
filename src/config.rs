@@ -439,7 +439,11 @@ pub fn set_key(cfg: &Config, key: &str, value: Option<&str>) -> Result<Config> {
             }
             t.insert(leaf.into(), absolute_path(v)?.into());
         }
-        Some(v) if v.trim().is_empty() => bail!("`{key}` needs a value; `aello config --unset {key}` removes it"),
+        Some(v) if v.trim().is_empty() => {
+            // A key that does not exist says so first.
+            set_key(cfg, key, Some("x"))?;
+            bail!("`{key}` needs a value; `aello config --unset {key}` removes it")
+        }
         Some(v) => {
             t.insert(leaf.into(), v.into());
         }

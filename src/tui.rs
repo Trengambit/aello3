@@ -639,13 +639,14 @@ impl App {
                     lines.push(Line::from(e.as_str()).fg(ERR));
                 }
                 let title = if form.editing.is_some() { "EDIT BLUEPRINT" } else { "ADD BLUEPRINT" };
-                // As tall as its fields, over the whole screen: at 80x24 the body pane alone hid Effort and the error.
-                // Two rows of border, and three spare for a hint or an error that wraps.
-                let rows = (lines.len() as u16 + 5).min(f.area().height);
-                let [_, band, _] = Layout::vertical([Constraint::Fill(1), Constraint::Length(rows), Constraint::Fill(1)]).areas(f.area());
-                let area = popup(band, 70, 100);
+                let text = Paragraph::new(lines).wrap(Wrap { trim: false }).block(panel(title, true));
+                // As tall as the wrapped text, borders included, over the whole screen: at 80x24 the body
+                // pane alone hid Effort and the error.
+                let w = f.area().width * 7 / 10;
+                let h = u16::try_from(text.line_count(w.saturating_sub(2))).unwrap_or(u16::MAX);
+                let area = f.area().centered(Constraint::Length(w), Constraint::Length(h));
                 f.render_widget(Clear, area);
-                f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(panel(title, true)), area);
+                f.render_widget(text, area);
             }
         }
     }
@@ -716,22 +717,6 @@ impl App {
 fn field_line<'a>(label: &'a str, value: &str, focused: bool) -> Line<'a> {
     let style = if focused { selected_style() } else { Style::new().fg(TEXT) };
     Line::from(vec![Span::styled(format!("{label:>8}: "), Style::new().fg(MUTED)), Span::styled(format!("{value} "), style)])
-}
-
-fn popup(area: Rect, w_pct: u16, h_pct: u16) -> Rect {
-    let [_, v, _] = Layout::vertical([
-        Constraint::Percentage((100 - h_pct) / 2),
-        Constraint::Percentage(h_pct),
-        Constraint::Fill(1),
-    ])
-    .areas(area);
-    let [_, h, _] = Layout::horizontal([
-        Constraint::Percentage((100 - w_pct) / 2),
-        Constraint::Percentage(w_pct),
-        Constraint::Fill(1),
-    ])
-    .areas(v);
-    h
 }
 
 /// The blueprints placed here, or all of them when `show_all` or none are.

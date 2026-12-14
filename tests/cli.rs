@@ -1396,9 +1396,10 @@ fn config_shows_and_sets_keys_but_never_the_token() {
     assert!(cli.err(cwd.path(), &["config", "contextdb", ""]).contains("--unset contextdb"));
     // An empty machine name would sign routed notes `<env>@`.
     assert!(cli.err(cwd.path(), &["config", "machine", ""]).contains("--unset machine"));
+    assert!(cli.err(cwd.path(), &["config", "nosuchkey", ""]).contains("no config key"));
     // The key the help names removes the machine: a machine is its route.
     cli.ok(cwd.path(), &["config", "machines.tmpbox.note", "true"]);
-    cli.ok(cwd.path(), &["config", "--unset", "machines.tmpbox.note"]);
+    assert!(cli.ok(cwd.path(), &["config", "--unset", "machines.tmpbox.note"]).contains("machines.tmpbox removed"));
     assert!(cli.err(cwd.path(), &["config", "machines.tmpbox"]).contains("is not set"));
     // One word must not drop every blueprint: `aello remove` asks before it drops one.
     assert!(cli.err(cwd.path(), &["config", "--unset", "blueprints"]).contains("aello remove"));
@@ -1488,7 +1489,7 @@ fn an_unparseable_registry_is_left_alone() {
     std::fs::write(&reg, "{ not json").unwrap();
     let out = cli.run_claude(cwd.path(), &["run", "dev", "-p", "hi"], &path, "");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success() && err.contains("is not valid JSON"), "{err}");
+    assert!(out.status.success() && err.contains("cannot be read as a placements list"), "{err}");
     assert_eq!(std::fs::read_to_string(&reg).unwrap(), "{ not json");
 }
 
@@ -1507,6 +1508,8 @@ fn a_rename_names_the_project_it_could_not_reach() {
     let said = cli.ok(a.path(), &["edit", "dev", "--rename", "dev2"]);
     assert!(said.contains(&format!("{} ran 'dev' and holds no env dir now", spelled(b.path()).display())), "{said}");
     assert!(said.contains(".claude-env-dev to .claude-env-dev2 by hand"), "{said}");
+    // The project it did rename is not one it could not reach.
+    assert!(!said.contains(&format!("{} ran 'dev'", spelled(a.path()).display())), "{said}");
 }
 
 /// A project that moved while its env was archived gets its memory and sessions back at the new path.
@@ -1518,16 +1521,47 @@ fn unarchive_into_a_moved_project_brings_its_memory_along() {
     let (qa, qa2) = (parent.path().join("qa"), parent.path().join("qa2"));
     std::fs::create_dir(&qa).unwrap();
     let (_bin, path) = stub_claude("echo reply");
-    cli.ok(&qa, &["add", "arc", "--model", "opus"]);
+    cli.ok(&qa, &["add", "arc", "--model", "opus", "--role", "local"]);
     assert!(cli.run_claude(&qa, &["run", "arc", "-p", "hi"], &path, "").status.success());
     let memory = |p: &Path| p.join(".claude-env-arc/projects").join(encoded(p)).join("memory");
     std::fs::create_dir_all(memory(&qa)).unwrap();
     std::fs::write(memory(&qa).join("precious.md"), "kept").unwrap();
     cli.ok(&qa, &["archive", "arc", "--yes"]);
+    let was = spelled(&qa);
     std::fs::rename(&qa, &qa2).unwrap();
-    cli.ok(&qa2, &["unarchive", "arc", "--project", qa2.to_str().unwrap()]);
-    let out = cli.run_claude(&qa2, &["run", "arc", "-p", "hi"], &path, "");
-    let err = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success() && err.contains("moved here from"), "{err}");
+    // The mirror moved with the project: the archive's copy of it is not a leftover.
+    let said = cli.ok(&qa2, &["unarchive", "arc", "--project", qa2.to_str().unwrap()]);
+    assert!(said.contains("moved here from") && !said.contains("Kept the archived mirror") && !said.contains("Left "), "{said}");
     assert_eq!(std::fs::read_to_string(memory(&qa2).join("precious.md")).unwrap(), "kept");
+    // The folder it left is not a place it runs in.
+    let reg = std::fs::read_to_string(cli.config.path().join("placements.json")).unwrap();
+    assert!(!reg.contains(&format!("{}\"", was.display())), "{reg}");
+    assert!(cli.run_claude(&qa2, &["run", "arc", "-p", "hi"], &path, "").status.success());
+    assert_eq!(std::fs::read_to_string(memory(&qa2).join("precious.md")).unwrap(), "kept");
+    cli.ok(&qa2, &["archive", "arc", "--yes"]);
+}
+
+/// Unarchived into another project while the one it left still stands, an env starts without that project's memory.
+#[cfg(unix)]
+#[test]
+fn unarchive_into_another_project_leaves_the_first_ones_memory() {
+    let cli = Cli::new();
+    let parent = tempfile::tempdir().unwrap();
+    let (a, c) = (parent.path().join("a"), parent.path().join("c"));
+    for p in [&a, &c] {
+        std::fs::create_dir(p).unwrap();
+    }
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(&a, &["add", "arc", "--model", "opus"]);
+    assert!(cli.run_claude(&a, &["run", "arc", "-p", "hi"], &path, "").status.success());
+    let memory = |at: &Path, of: &Path| at.join(".claude-env-arc/projects").join(encoded(of)).join("memory");
+    std::fs::create_dir_all(memory(&a, &a)).unwrap();
+    std::fs::write(memory(&a, &a).join("about-a.md"), "a's").unwrap();
+    cli.ok(&a, &["archive", "arc", "--yes"]);
+    let said = cli.ok(&c, &["unarchive", "arc", "--project", c.to_str().unwrap()]);
+    assert!(!said.contains("moved here from"), "{said}");
+    let out = cli.run_claude(&c, &["run", "arc", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && !err.contains("moved here from"), "{err}");
+    assert!(memory(&c, &a).join("about-a.md").exists() && !memory(&c, &c).join("about-a.md").exists());
 }

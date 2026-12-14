@@ -57,10 +57,12 @@ pub fn command(l: &Launch) -> Command {
     c.env("CLAUDE_CONFIG_DIR", l.env);
     c.env("AELLO_CONTEXTDB", l.contextdb);
     // session-start.py leaves the resume note for the next interactive start.
-    match l.prompt {
-        Some(_) => c.env("AELLO_HEADLESS", "1"),
-        None => c.env_remove("AELLO_HEADLESS"),
-    };
+    // `aello run x -- -p ...` is headless as well.
+    if l.prompt.is_some() || l.extra.iter().any(|a| a == "-p" || a == "--print") {
+        c.env("AELLO_HEADLESS", "1");
+    } else {
+        c.env_remove("AELLO_HEADLESS");
+    }
     // Idle compaction (Claude Code 2.1.299, server-gated) fires about 54
     // minutes into an idle session so the next prompt doesn't re-send a cold
     // conversation. Its only local knob is this threshold: default 200k
@@ -196,6 +198,12 @@ mod tests {
         assert!(e.contains(&("ANTHROPIC_API_KEY".to_string(), None)));
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(args, ["--continue", "--thinking-display", "summarized", "--foo"]);
+        // Headless by aello's own -p, or by claude's after `--`.
+        assert!(e.contains(&("AELLO_HEADLESS".to_string(), None)));
+        for (prompt, extra) in [(Some("hi"), vec![]), (None, vec!["--print".to_string(), "hi".to_string()]), (None, vec!["-p".to_string()])] {
+            let e = envs(&command(&Launch { prompt, extra: &extra, resume: Resume::No, ..l }));
+            assert!(e.contains(&("AELLO_HEADLESS".to_string(), Some("1".to_string()))), "{prompt:?} {extra:?}");
+        }
     }
 
     #[test]
