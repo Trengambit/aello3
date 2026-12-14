@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.39] — 2026-12-14
+
 - A release's page on GitHub lists that version's CHANGELOG entries. It carried
   only the version and the build's commit.
 - Docs corrected against the code: the `--claude-md` synopsis and help list
