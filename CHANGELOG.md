@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.41] — 2026-12-14
+
 - A resume note is no longer replaced or removed after a branch switch. 0.3.40
   read every change in the mirror as another desk's: switching to a branch
   whose mirror held an older note delivered that one in place of the note
