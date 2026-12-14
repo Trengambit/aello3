@@ -71,7 +71,7 @@ home='(/home/|/Users/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+'
 cred='([Pp][Aa][Ss][Ss][Ww]([Oo][Rr])?[Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Tt][Oo][Kk][Ee][Nn])[ "'"'"']*(:[ ]*["'"'"']?[^] "'"'"'<>$().;,[]{6,}(["'"'"']|[[:space:]]*$)|=[ ]*["'"'"']?[^] "'"'"'<>$().;,[]{6,}(["'"'"']|[[:space:]]|$))'
 keys='^-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{40,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
 rx="$ip|$mail|$home|$cred|$keys"
-code=$(printf '%s[ \t\r]*$' '^[A-Za-z_ "'"'"'-]*[:=][ ]*[A-Za-z_]+')
+code=$(printf '%s[ \t\r]*$' '^[A-Za-z_ "'"'"'-]*[:=][ ]*[A-Za-z_]+["'"'"']?')
 # Placeholders, the generic names docs use, ssh remotes and .local names. Judged
 # on the matched text alone (lowercased), never the path or the rest of the
 # line: a key under examples/ or beside the word "example" is still a key.

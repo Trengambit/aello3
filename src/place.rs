@@ -1891,6 +1891,8 @@ mod tests {
             "token = new_token",
             "secret = secrets[0]",
             "    token: SecretStr",
+            // The same line quoted in source: the value opens with no quote, so the closing one is not its end.
+            "    lines.push(\"self.password = password\");",
             "git@github.com:o/r",
             "x@aello.local",
         ];
