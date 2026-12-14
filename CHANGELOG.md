@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.40] — 2026-12-14
+
 - `/sync` takes what a pull brought before it writes. In a session left open,
   the pull at the end of one `/sync` brings the other desk's notes into the
   mirror, and the next `/sync` wrote this env's older copies back over them,
