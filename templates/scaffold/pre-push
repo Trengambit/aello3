@@ -1,5 +1,5 @@
 #!/bin/sh
-# aello-pre-push v6 — a public repo gets nothing that describes the owner's machines.
+# aello-pre-push v7 — a public repo gets nothing that describes the owner's machines.
 #
 # The pre-commit hook beside this one is narrow on purpose: key material and
 # nothing else, because a private repo is full of addresses and paths that are
@@ -72,7 +72,7 @@ home='(/home/|/Users/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+'
 # value in an env file's `PASSWORD=` line, with no space at the `=`, counts as
 # it is. What starts like a provider key ($pre) is never a name.
 cred='([Pp][Aa][Ss][Ss][Ww]([Oo][Rr])?[Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Tt][Oo][Kk][Ee][Nn])[ "'"'"']*(:[ ]*["'"'"']?[^ "'"'"'<>$().;,]{6,}(["'"'"']|[[:space:]]*$)|=[ ]*["'"'"']?[^ "'"'"'<>$().;,]{6,}(["'"'"']|[[:space:]]|$))'
-keys='^-----BEGIN [A-Z ]*PRIVATE KEY-----|"-----BEGIN [A-Z ]*PRIVATE KEY-----\\n[A-Za-z0-9+/]{20,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|(^|[^A-Za-z0-9_-])sk-((proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{40,})|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
+keys='^-----BEGIN [A-Z ]*PRIVATE KEY-----|"-----BEGIN [A-Z ]*PRIVATE KEY-----(\\+r)?\\+n[A-Za-z0-9+/]{60,}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|(^|[^A-Za-z0-9_-])sk-((proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{40,})|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
 rx="$ip|$mail|$home|$cred|$keys"
 code=$(printf '%s[ \t\r]*$' '^[A-Za-z_ "'"'"'-]*((:[ ]*|[ ]+=[ ]*|=[ ]+)[A-Za-z_]+["'"'"']?|[:=][ ]*[A-Za-z_][A-Za-z0-9_]*\[([^]"'"'"']*\])?["'"'"']?)')
 pre='[:=][ ]*(AKIA|gh[pousr]_|github_pat_|AIza|sk_live_)'
@@ -80,8 +80,10 @@ pre='[:=][ ]*(AKIA|gh[pousr]_|github_pat_|AIza|sk_live_)'
 # CI images run as (/home/node, /home/vscode), image names (logo@2x.png),
 # package versions (name@1.2.3.tgz), ssh remotes and .local names. Judged on
 # the matched text alone (lowercased), never the path or the rest of the line:
-# a key under examples/ or beside the word "example" is still a key.
-allow='example|placeholder|your[-_ ]|xxx|redacted|dummy|changeme|\.\.\.|/home/(runner|user|username|node|vscode|ubuntu|linuxbrew|codespace|gitpod|jovyan|vagrant|ec2-user|circleci|app)$|/users/(runner|shared|user|username)$|@[0-9]+(\.[0-9]+)?x\.[a-z]|@[0-9]+\.[0-9]+\.|noreply|sample|<[a-z]|^git@|\.local$'
+# a key under examples/ or beside the word "example" is still a key. The image
+# and version forms are the whole match and end in a file type: an address at
+# a numeric host and a private IP after an @ are neither.
+allow='example|placeholder|your[-_ ]|xxx|redacted|dummy|changeme|\.\.\.|/home/(runner|runneradmin|user[0-9]*|user[-_]?name|node|vscode|ubuntu|linuxbrew|codespace|gitpod|jovyan|vagrant|ec2-user|circleci|app)$|/users/(runner|runneradmin|shared|user[0-9]*|user[-_]?name)$|^[a-z0-9._%+-]+@[0-9]+(\.[0-9]+)?x\.(png|jpe?g|gif|webp|avif|svg|ico)$|^[a-z0-9._%+-]+@[0-9]+\.[0-9]+\.[0-9]+[a-z0-9.+-]*\.(tgz|tar|gz|zip|js|mjs|cjs|css|map|json|whl|jar|gem)$|noreply|sample|<[a-z]|^git@|\.local$'
 
 zero=0000000000000000000000000000000000000000
 hits=''

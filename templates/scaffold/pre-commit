@@ -1,5 +1,5 @@
 #!/bin/sh
-# aello-pre-commit v6 — refuse to commit key material.
+# aello-pre-commit v7 — refuse to commit key material.
 #
 # Seeded by aello into every project with a .git that a maintainer, contributor
 # or local blueprint is placed in. The reason it exists here rather than in any
@@ -73,8 +73,10 @@ for f in $staged; do
         note "$f contains an armored PRIVATE KEY block"
     fi
     # A service-account file holds the key inside a JSON string, its line
-    # breaks written as \n: the opening quote, the marker, then key material.
-    if printf '%s\n' "$blob" | grep -Eq '"-----BEGIN [A-Z ]*PRIVATE KEY-----\\n[A-Za-z0-9+/]{20,}'; then
+    # breaks written as \n (or \r\n, or escaped twice): the opening quote, the
+    # marker, then a full line of key material, which a placeholder or a
+    # shortened example in a doc does not have.
+    if printf '%s\n' "$blob" | grep -Eq '"-----BEGIN [A-Z ]*PRIVATE KEY-----(\\+r)?\\+n[A-Za-z0-9+/]{60,}'; then
         note "$f contains a PRIVATE KEY inside a JSON string"
     fi
     if printf '%s\n' "$blob" | grep -Eq '^PuTTY-User-Key-File'; then

@@ -63,8 +63,8 @@ const SUPERSEDED_SEEDS: [(&str, &str, &str); 3] = [
 ];
 /// (hook, text, header marker, version): replaced only when the project's copy carries an older marker.
 const GIT_HOOKS: &[(&str, &str, &str, u32)] = &[
-    ("pre-commit", include_str!("../templates/scaffold/pre-commit"), "aello-pre-commit v", 6),
-    ("pre-push", include_str!("../templates/scaffold/pre-push"), "aello-pre-push v", 6),
+    ("pre-commit", include_str!("../templates/scaffold/pre-commit"), "aello-pre-commit v", 7),
+    ("pre-push", include_str!("../templates/scaffold/pre-push"), "aello-pre-push v", 7),
 ];
 /// Written only when absent, for roles with a remote.
 const GIT_SCAFFOLD: &[(&str, &str)] = &[
@@ -2021,8 +2021,15 @@ mod tests {
             format!("{}: ghp_{}", tk.to_lowercase(), "AbCdEfGh".repeat(5)),
             // A generic account's name as the start of a real one is a real one.
             format!("/{}/{}/x", "home", "userbob"),
-            // A service-account file: the key sits inside a JSON string.
-            format!("  \"private_key\": \"-----BEGIN {} KEY-----\\n{}\\n\",", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"),
+            // A service-account file: the key sits inside a JSON string, also from a CRLF file or escaped twice.
+            format!("  \"private_key\": \"-----BEGIN {} KEY-----\\n{}\\n\",", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC".repeat(2)),
+            format!("  \"private_key\": \"-----BEGIN {} KEY-----\\r\\n{}\\r\\n\",", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC".repeat(2)),
+            format!("  \"sa\": \"{{\\\"private_key\\\": \\\"-----BEGIN {} KEY-----\\\\n{}\"", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC".repeat(2)),
+            // An @ before a private IP is a login, not a package version; a numeric host is still a host.
+            format!("ssh ubuntu@{}", ["192", "168", "1", "50"].join(".")),
+            format!("postgres://app:pw@{}:5432/db", ["172", "16", "4", "2"].join(".")),
+            format!("alice@{}", "3x.io"),
+            format!("dave@{}", "1.2.3.io"),
         ];
         // Ordinary code and the generic names docs use.
         let passed = [
@@ -2048,6 +2055,9 @@ mod tests {
             r#"  "workspaceFolder": "/home/vscode/ws","#,
             "background: url(img/logo@2x.png);",
             "npm install ./vendor/widget@1.2.3.tgz",
+            "<script src=vendor/react@18.2.0.min.js>",
+            // The numbered and dashed generic names docs use, and the Windows runner's account.
+            "cd /home/user1/project && ls /home/user-name /home/runneradmin/work",
             // A long slug that starts like OpenAI's keys is words and dashes.
             "git checkout sk-add-support-for-multiple-currencies-in-checkout-page",
             "    token: SecretStr",
@@ -2056,7 +2066,13 @@ mod tests {
             "git@github.com:o/r",
             "x@aello.local",
         ];
-        let text: String = caught.iter().map(String::as_str).chain(passed).map(|l| format!("{l}\n")).collect();
+        // A placeholder key and a shortened one in a doc are not key material.
+        let not_keys = [
+            format!("  \"private_key\": \"-----BEGIN {} KEY-----\\n{}\\n\",", "PRIVATE", "X".repeat(28)),
+            format!("  \"private_key\": \"-----BEGIN {} KEY-----\\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC...\\n\",", "PRIVATE"),
+        ];
+        let passed: Vec<&str> = passed.into_iter().chain(not_keys.iter().map(String::as_str)).collect();
+        let text: String = caught.iter().map(String::as_str).chain(passed.iter().copied()).map(|l| format!("{l}\n")).collect();
         std::fs::write(project.join("notes.md"), text).unwrap();
         // A path is not a placeholder: a key under examples/ is still a key.
         std::fs::create_dir(project.join("examples")).unwrap();
@@ -2186,11 +2202,22 @@ mod tests {
             assert!(!ok && out.contains("memory.md contains what looks like a live provider API key"), "{key}: {out}");
         }
         git(&["rm", "-q", "--cached", "memory.md"]);
-        let sa = format!("{{\n  \"private_key\": \"-----BEGIN {} KEY-----\\n{}\\n\"\n}}\n", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC");
-        std::fs::write(project.join("sa.json"), sa).unwrap();
-        git(&["add", "sa.json"]);
-        let (ok, out) = git(&["commit", "-qm", "x"]);
-        assert!(!ok && out.contains("sa.json contains a PRIVATE KEY inside a JSON string"), "{out}");
+        let body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC".repeat(2);
+        for breaks in ["\\n", "\\r\\n", "\\\\n"] {
+            let sa = format!("{{\n  \"private_key\": \"-----BEGIN {} KEY-----{breaks}{body}{breaks}\"\n}}\n", "PRIVATE");
+            std::fs::write(project.join("sa.json"), sa).unwrap();
+            git(&["add", "sa.json"]);
+            let (ok, out) = git(&["commit", "-qm", "x"]);
+            assert!(!ok && out.contains("sa.json contains a PRIVATE KEY inside a JSON string"), "{breaks}: {out}");
+        }
+        // A template's placeholder and a doc's shortened example are not keys.
+        for body in ["X".repeat(28), "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC...".to_string()] {
+            let sa = format!("{{\n  \"private_key\": \"-----BEGIN {} KEY-----\\n{body}\\n\"\n}}\n", "PRIVATE");
+            std::fs::write(project.join("sa.json"), sa).unwrap();
+            git(&["add", "sa.json"]);
+            let (ok, out) = git(&["commit", "-qm", "x"]);
+            assert!(ok, "{body}: {out}");
+        }
     }
 
     /// A `.local` env file is never meant for git; `.env.development` often is.
@@ -2772,6 +2799,20 @@ mod tests {
         // A skill of the user's own is theirs to write; aello's four are rewritten on every run.
         assert!(!denied("Write", serde_json::json!({"file_path": "/p/.claude-env-dev/skills/deploy-check/SKILL.md"})));
         assert!(!denied("Write", serde_json::json!({"file_path": "/p/.claude-env-dev/skills/deploy-check/.aello-nomirror"})));
+        // Judged after `..` is resolved; aello's own skills in any case, and a skill is a folder.
+        for path in [
+            "/p/.claude-env-dev/skills/mine/../../settings.json",
+            "/p/.claude-env-dev/skills/../hooks/guard.py",
+            "/p/.claude-env-dev/projects/../settings.json",
+            "/p/.claude-env-dev/skills/mine/../sync/SKILL.md",
+            "/p/.claude-env-dev/skills/Sync/SKILL.md",
+            "/p/.claude-env-dev/skills//note-read/SKILL.md",
+            "/p/.claude-env-dev/skills/SKILL.md",
+        ] {
+            assert!(denied("Write", serde_json::json!({"file_path": path})), "{path}");
+        }
+        assert!(!denied("Edit", serde_json::json!({"file_path": "/p/.claude-env-dev/../src/main.rs"})));
+        assert!(!denied("Edit", serde_json::json!({"file_path": "/p/.claude-env-dev/skills/sync-notes/SKILL.md"})));
         assert!(denied("Edit", serde_json::json!({"file_path": "/p/.claude-env-dev/settings.json"})));
     }
 

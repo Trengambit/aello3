@@ -10,6 +10,7 @@ in a transcript on 2026-10-23. `aello config` reads and sets it with the token h
 """
 import json
 import os
+import posixpath
 import re
 import sys
 
@@ -82,10 +83,12 @@ elif tool in ("Write", "Edit"):
     base = os.path.basename(path)
     if base.endswith(".NOTE.md"):
         reason = "never edit a `*.NOTE.md` by hand; send notes with `aello note`, take them with `aello note --take`"
-    elif "/.claude-env-" in path:
-        inside = path.split("/.claude-env-", 1)[1].split("/", 1)
+    elif "/.claude-env-" in posixpath.normpath(path):
+        # `..`, `.` and `//` resolved first: skills/mine/../../settings.json is settings.json.
+        inside = posixpath.normpath(path).split("/.claude-env-", 1)[1].split("/", 1)
         sub = inside[1] if len(inside) > 1 else ""
-        own_skill = sub.startswith("skills/") and not re.match(r"skills/(sync|handoff|note|note-read)/", sub)
+        # A folder of its own, and none of aello's four in any case (one folder on Windows and macOS).
+        own_skill = re.match(r"skills/(?!(?:sync|handoff|note|note-read)/)[^/]+/.", sub, re.I)
         if base not in (".aello-keep", ".aello-nomirror") and not own_skill and not sub.startswith(("projects/", "inbox/", "commands/")):
             reason = "the env dir is rewritten on every `aello run`; memory under projects/, slash commands under commands/ and skills of your own under skills/ are the parts to edit"
 

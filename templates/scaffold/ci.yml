@@ -31,11 +31,13 @@ jobs:
           # The Node steps below are npm's. Another manager's lockfile is a
           # project with its own install: say so and skip, do not fail it.
           other=''
+          # A workspace keeps that lockfile at the root, its packages below.
           for f in pnpm-lock.yaml yarn.lock bun.lock bun.lockb; do
-            if [ -n "$node_dir" ] && [ -f "$node_dir/$f" ]; then other=$f; break; fi
+            if [ -n "$node_dir" ] && { [ -f "$node_dir/$f" ] || [ -f "$f" ]; }; then other=$f; break; fi
           done
           if [ -n "$other" ] && [ ! -f "$node_dir/package-lock.json" ]; then
-            echo "::notice::$node_dir/$other found: the Node steps here are npm's and are skipped. Add this project's own install, test and audit steps to ci.yml."
+            echo "::notice::$other found: the Node steps here are npm's and are skipped, so this run tests nothing of the Node project. Add its own install, test and audit steps to ci.yml."
+            echo "node_skipped=1" >> "$GITHUB_OUTPUT"
           elif [ -n "$node_dir" ]; then
             echo "node=1" >> "$GITHUB_OUTPUT"
             echo "node_dir=$node_dir" >> "$GITHUB_OUTPUT"
@@ -128,5 +130,5 @@ jobs:
         run: cargo audit
 
       - name: nothing to do
-        if: '!steps.detect.outputs.python && !steps.detect.outputs.node && !steps.detect.outputs.rust'
+        if: '!steps.detect.outputs.python && !steps.detect.outputs.node && !steps.detect.outputs.node_skipped && !steps.detect.outputs.rust'
         run: echo "no Python, Node or Rust manifest found — no tests or audit to run"
