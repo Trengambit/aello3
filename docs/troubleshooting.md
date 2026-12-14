@@ -211,6 +211,16 @@ are not discovered.
 personas are not for a public repo. Send the mirror to a private checkout with
 `aello edit <name> --mirror-dir <path>` and sync again.
 
+**"'<name>' keeps no mirror here".** The blueprint has a `--mirror-dir`, and
+its one folder there, `<dir>/<name>/`, already holds another project's env:
+the first project the blueprint ran in on this machine. Two projects in one
+folder would trade memory and resume notes as if another desk had synced, so
+here nothing is taken from it or written to it, and `/sync` and `aello
+restore` stop with the same words. Add a blueprint of its own for this project
+(`aello add <other name> ...`, then `aello edit <other name> --mirror-dir
+<dir>`). If the first project is gone for good, delete its env dir and this
+one becomes the owner.
+
 **The pre-commit hook blocked a commit.** It found an API key, token, private
 key, `.env` or key bundle in the staged files. Remove the secret from the
 source, memory notes included. Never `--no-verify`.

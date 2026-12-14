@@ -829,6 +829,39 @@ fn a_copied_project_leaves_the_first_ones_memory_under_its_own_path() {
 
 #[cfg(unix)]
 #[test]
+fn an_external_mirror_is_the_first_projects_only() {
+    let cli = Cli::new();
+    let (a, b, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::create_dir(root.path().join(".git")).unwrap();
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(a.path(), &["add", "dev", "--model", "opus", "--role", "local"]);
+    cli.ok(a.path(), &["edit", "dev", "--mirror-dir", root.path().to_str().unwrap()]);
+    let memory = |p: &Path| p.join(".claude-env-dev/projects").join(encoded(p)).join("memory");
+    assert!(cli.run_claude(a.path(), &["run", "dev", "-p", "hi"], &path, "").status.success());
+    std::fs::write(memory(a.path()).join("a.md"), "project a").unwrap();
+    std::fs::write(a.path().join("dev.HANDOFF.md"), "resume a").unwrap();
+    assert!(cli.run_claude(a.path(), &["run", "dev", "-p", "hi"], &path, "").status.success());
+    assert!(root.path().join("dev/memory/a.md").is_file());
+
+    // The second project neither takes the first one's mirror nor writes into it.
+    let out = cli.run_claude(b.path(), &["run", "dev", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && err.contains("keeps no mirror here"), "{err}");
+    assert!(!memory(b.path()).join("a.md").exists() && !b.path().join("dev.HANDOFF.md").exists(), "{err}");
+    std::fs::write(memory(b.path()).join("b.md"), "project b").unwrap();
+    assert!(cli.run_claude(b.path(), &["run", "dev", "-p", "hi"], &path, "").status.success());
+    assert!(!root.path().join("dev/memory/b.md").exists());
+    let no = cli.err(b.path(), &["restore", "dev"]);
+    assert!(no.contains("keeps no mirror here"), "{no}");
+
+    let out = cli.run_claude(a.path(), &["run", "dev", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && !err.contains("Taken from") && !err.contains("keeps no mirror"), "{err}");
+    assert!(!memory(a.path()).join("b.md").exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn run_places_the_env_and_passes_claudes_exit_code() {
     let cli = Cli::new();
     let cwd = tempfile::tempdir().unwrap();

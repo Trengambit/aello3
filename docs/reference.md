@@ -59,7 +59,10 @@ A relative `--project` is made absolute before anything records it.
   there first would create the new name beside the old one. With a
   `--mirror-dir`, a rename to a name whose mirror already exists there is
   refused. `--mirror-dir` must be the working tree of a git repo; `-` resets
-  to the in-project mirror.
+  to the in-project mirror. That mirror is one folder, `<dir>/<name>/`, so it
+  is one project's: the first one the blueprint ran in on this machine. In any
+  other project the env runs without a mirror and says so, and `/sync` and
+  `aello restore` refuse there. Give each project a blueprint of its own.
 - `remove`: asks unless `--yes`. `--purge` also deletes the env dir and
   in-project mirror in the current project; a `--mirror-dir` mirror is left and
   named, and so is a mirror behind a symlinked `claude-internal`. The blueprint's entry in `placements.json` is dropped, and each env
@@ -202,7 +205,7 @@ through `edit`, the token only through `login`.
 | `.claude_md` | `coder`, `none`, `custom`, or a path |
 | `.role` | `maintainer`, `contributor`, `local`, `standalone` |
 | `.effort` | `low`, `medium`, `high`, `xhigh`, `max`, written as `effortLevel` |
-| `.mirror_root` | directory holding `<name>/` mirrors instead of `claude-internal/` |
+| `.mirror_root` | directory holding `<name>/` mirrors instead of `claude-internal/`; one project per blueprint |
 
 Keys 0.2 used and 0.3 does not (`vault`, `cline`) are dropped on the next save.
 `AELLO_CONFIG_DIR` overrides the config dir; empty, it counts as unset. A

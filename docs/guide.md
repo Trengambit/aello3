@@ -141,7 +141,9 @@ the repo: generated skills, memory, commands, the persona as
 model, effort, role and persona kind. Memory and commands are unions: a note
 only in the mirror is another desk's work and is never pruned. If the repo is
 public, `/sync` stops before staging the mirror; send it to a private repo's
-checkout with `aello edit coder --mirror-dir ~/private-notes`.
+checkout with `aello edit coder --mirror-dir ~/private-notes`. That gives the
+blueprint one mirror, `~/private-notes/coder/`, so use it in one project: a
+second project gets a blueprint of its own.
 
 ## Another desk
 

@@ -623,6 +623,9 @@ fn mirror() -> Result<()> {
         None => inst,
     };
     let project = env.parent().context("env dir has no parent")?;
+    if let (Some(root), Some(owner)) = (&inst.mirror_root, place::mirror_owner_elsewhere(project, &inst.name, inst.mirror_root.as_deref())) {
+        bail!("{}", place::no_mirror_here(&inst.name, root, &owner));
+    }
     place::mirror(project, &env, &inst, true, inst.mirror_root.as_deref(), true)?;
     println!("Mirrored {} to {}", inst.name, place::mirror_dir(project, &inst.name, inst.mirror_root.as_deref()).display());
     Ok(())
@@ -704,6 +707,9 @@ fn restore(name: &str, project: Option<PathBuf>) -> Result<()> {
         bp = blueprint(&config::load()?, &cased)?;
     }
     let env = place::env_dir(&project, &bp.name);
+    if let (Some(root), Some(owner)) = (&bp.mirror_root, place::mirror_owner_elsewhere(&project, &bp.name, bp.mirror_root.as_deref())) {
+        bail!("{}", place::no_mirror_here(&bp.name, root, &owner));
+    }
     let r = place::restore(&project, &env, &bp.name, bp.mirror_root.as_deref())?;
     println!("Restored '{}': {} memory note(s), {} skill(s), {} command(s).", bp.name, r.memory, r.skills, r.commands);
     if r.handoff {

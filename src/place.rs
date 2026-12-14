@@ -97,6 +97,27 @@ pub fn mirror_dir(project: &Path, name: &str, root: Option<&str>) -> PathBuf {
     }
 }
 
+/// `<mirror_root>/<name>/` is one folder, so it is one project's: the one that
+/// ran the blueprint first on this machine. Any other project would trade
+/// memory and resume notes with it as if another desk had synced, so there the
+/// env keeps no mirror. The owning project when it is not `project`.
+pub fn mirror_owner_elsewhere(project: &Path, name: &str, root: Option<&str>) -> Option<PathBuf> {
+    root?;
+    let first = crate::notes::first_placement(name)?;
+    let same = first == project || first.canonicalize().ok().zip(project.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    (!same).then_some(first)
+}
+
+/// What a project that is not the mirror's owner is told.
+pub fn no_mirror_here(name: &str, root: &str, owner: &Path) -> String {
+    format!(
+        "'{name}' keeps no mirror here: {} holds one project's env, and that is {}. \
+         Give this project a blueprint of its own (aello add <other name>), which mirrors to its own folder there.",
+        mirror_dir(owner, name, Some(root)).display(),
+        owner.display()
+    )
+}
+
 /// The mirror's spelling of `name` when only the case differs, as when this machine's blueprint was
 /// created by hand before the mirror was pulled. None when the mirror already uses `name`.
 pub fn mirror_casing(project: &Path, name: &str, root: Option<&str>) -> Option<String> {
@@ -183,7 +204,14 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     // A mirror with no env dir beside it is a fresh clone: seed from it first.
     // A standalone blueprint keeps no mirror, so a same-named one is not its to take.
     let fresh = !env.exists();
-    if fresh && role.git() {
+    let mirrors = match mirror_owner_elsewhere(project, &inst.name, mirror_root) {
+        Some(owner) if role.git() => {
+            eprintln!("note: {}", no_mirror_here(&inst.name, mirror_root.unwrap_or_default(), &owner));
+            false
+        }
+        _ => role.git(),
+    };
+    if fresh && mirrors {
         restore_into_new_env(project, &env, &inst.name, mirror_root)?;
     }
     if !fresh {
@@ -193,7 +221,7 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     std::fs::write(env.join(".aello.toml"), toml::to_string_pretty(inst)?)?;
 
     // A pulled mirror may carry another desk's notes and resume note.
-    if role.git() {
+    if mirrors {
         adopt_mirror(project, &env, &inst.name, mirror_root)?;
     }
 
@@ -236,7 +264,10 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
 
     seed_memory(&env, project)?;
     scaffold_project(project, role, fresh)?;
-    mirror(project, &env, inst, role.git(), mirror_root, false)?;
+    // An in-project mirror goes with the role; an external one this project does not own is left alone.
+    if mirrors || mirror_root.is_none() {
+        mirror(project, &env, inst, mirrors, mirror_root, false)?;
+    }
     Ok(env)
 }
 

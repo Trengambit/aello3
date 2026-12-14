@@ -67,6 +67,11 @@ pub fn former_placements(name: &str) -> Vec<PathBuf> {
     load_registry().remove(name).unwrap_or_default().into_iter().filter(|p| !env_dir(p, name).is_dir()).collect()
 }
 
+/// The project that ran `name` first on this machine, of those still holding its env.
+pub fn first_placement(name: &str) -> Option<PathBuf> {
+    load_registry().remove(name).unwrap_or_default().into_iter().find(|p| env_dir(p, name).is_dir())
+}
+
 /// `aello edit --rename`: the registry follows the blueprint's new name.
 pub fn rename_placements(old: &str, new: &str) {
     let mut reg = load_registry();

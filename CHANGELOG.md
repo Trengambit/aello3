@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- A blueprint with `--mirror-dir` run in two projects no longer mixes them. Its
+  mirror is one folder, `<dir>/<name>/`, so the second project was seeded with
+  the first one's memory and resume note, and each later launch traded notes
+  between the two as if another desk had synced. The mirror is now the first
+  project's: any other project runs without one and says so, and `/sync` and
+  `aello restore` refuse there. Give each project a blueprint of its own.
+
 ## [0.3.38] — 2026-12-12
 
 - A project folder that was moved keeps its env's memory and sessions: Claude
