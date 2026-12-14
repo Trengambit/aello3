@@ -228,7 +228,7 @@ fn dispatch(cmd: Cmd) -> Result<()> {
             std::process::exit(run(&name, resume, prompt.as_deref(), &extra)?)
         }
         Cmd::Init => init(),
-        Cmd::Login => login(),
+        Cmd::Login => login().map(drop),
         Cmd::Plan { plan: Some(p) } => set_plan(p),
         Cmd::Plan { plan: None } => {
             println!("{}", config::load()?.plan.map_or("not set (aello run will ask)", Plan::as_str));
@@ -524,9 +524,14 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
         }
     }
     // Every hook runs under it; without it Claude Code only logs each failure.
-    // Windows' Store alias runs, then fails: the exit status counts too.
-    if std::process::Command::new(place::python()).arg("--version").output().map_or(true, |o| !o.status.success()) {
-        eprintln!("warning: {} is not on PATH — aello's hooks (the guard too) will not run", place::python());
+    // Windows' Store alias runs, then fails: the exit status counts too. Three hooks need 3.9 (str.removeprefix).
+    match std::process::Command::new(place::python()).args(["-c", "import sys; print(sys.version_info >= (3, 9))"]).output() {
+        Ok(o) if o.status.success() && o.stdout.starts_with(b"True") => {}
+        Ok(o) if o.status.success() => eprintln!(
+            "warning: {} is older than 3.9 — three of aello's hooks (the session start, the prompt rules, the transcript archive) will fail",
+            place::python()
+        ),
+        _ => eprintln!("warning: {} is not on PATH — aello's hooks (the guard too) will not run", place::python()),
     }
     if let Err(e) = cfg.migrate_contextdb() {
         eprintln!("warning: could not move ~/aello/contextdb to {}: {e:#}", cfg.contextdb_dir().display());
@@ -575,10 +580,11 @@ fn ask<T>(label: &str, default: &str, check: impl Fn(&str) -> Result<T>) -> Resu
     }
 }
 
-pub fn login() -> Result<()> {
+/// False when it was cancelled and nothing was saved.
+pub fn login() -> Result<bool> {
     let Some(token) = launch::capture_setup_token()? else {
         println!("Cancelled — nothing saved.");
-        return Ok(());
+        return Ok(false);
     };
     let mut cfg = config::load()?;
     cfg.oauth_token = Some(token);
@@ -590,7 +596,7 @@ pub fn login() -> Result<()> {
         Err(_) if !std::io::stdin().is_terminal() => println!("\nPlan not set. Set it with: aello plan <plan>"),
         other => drop(other?),
     }
-    Ok(())
+    Ok(true)
 }
 
 pub fn ask_plan() -> Result<Plan> {

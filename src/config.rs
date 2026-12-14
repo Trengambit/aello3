@@ -439,11 +439,18 @@ pub fn set_key(cfg: &Config, key: &str, value: Option<&str>) -> Result<Config> {
             }
             t.insert(leaf.into(), absolute_path(v)?.into());
         }
+        Some(v) if v.trim().is_empty() => bail!("`{key}` needs a value; `aello config --unset {key}` removes it"),
         Some(v) => {
             t.insert(leaf.into(), v.into());
         }
         None if t.remove(leaf).is_none() => bail!("`{key}` is not set"),
         None => {}
+    }
+    // A machine is its route: with the route unset, the machine goes too.
+    if let (None, Some(m)) = (value, key.strip_prefix("machines.").and_then(|k| k.strip_suffix(".note"))) {
+        if let Some(machines) = root.get_mut("machines").and_then(|v| v.as_table_mut()) {
+            machines.remove(m);
+        }
     }
     let new: Config = root.try_into().with_context(|| format!("not a valid `{key}`"))?;
     // Unknown keys deserialize away silently; say so instead of saving nothing.

@@ -1150,6 +1150,16 @@ fn search_reads_and_prune_trims_the_session_archive() {
     assert!(cli.ok(cwd.path(), &["search", "wg show"]).contains("  tool: "));
     assert!(cli.ok(cwd.path(), &["search", "nowhere"]).contains("No match for \"nowhere\" in 2 archived transcripts under"));
 
+    // A stamped file that is not one of the hook's three is the user's, and a linked folder is not the archive.
+    let photo = env.join("20100101_120000_IMG_0001.jpg");
+    std::fs::write(&photo, "x").unwrap();
+    let outside = cli.config.path().join("outside");
+    std::fs::create_dir_all(outside.join("env")).unwrap();
+    let linked = outside.join("env/20100101_000000_cccccccc_transcript.jsonl");
+    std::fs::write(&linked, "{}\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&outside, db.join("linked")).unwrap();
+
     // prune asks first; a closed stdin is a no.
     let out = cli.ok(cwd.path(), &["prune", "30"]);
     assert!(out.contains("2 archived sessions under") && out.contains("1 session older than 30 days") && out.contains("Cancelled."), "{out}");
@@ -1159,7 +1169,7 @@ fn search_reads_and_prune_trims_the_session_archive() {
     for f in ["transcript.jsonl", "end.jsonl", "subagents"] {
         assert!(!old(f).exists(), "{f}");
     }
-    assert!(recent.exists());
+    assert!(recent.exists() && photo.exists() && linked.exists());
     assert!(cli.ok(cwd.path(), &["prune", "30"]).contains("Nothing older than 30 days among the 1 archived session under"));
 }
 
@@ -1384,6 +1394,12 @@ fn config_shows_and_sets_keys_but_never_the_token() {
     assert!(said.starts_with(&format!("contextdb = {} ", stored.trim())), "{said}");
     assert!(Path::new(stored.trim()).is_absolute() && stored.trim().ends_with("rel-db"), "{stored}");
     assert!(cli.err(cwd.path(), &["config", "contextdb", ""]).contains("--unset contextdb"));
+    // An empty machine name would sign routed notes `<env>@`.
+    assert!(cli.err(cwd.path(), &["config", "machine", ""]).contains("--unset machine"));
+    // The key the help names removes the machine: a machine is its route.
+    cli.ok(cwd.path(), &["config", "machines.tmpbox.note", "true"]);
+    cli.ok(cwd.path(), &["config", "--unset", "machines.tmpbox.note"]);
+    assert!(cli.err(cwd.path(), &["config", "machines.tmpbox"]).contains("is not set"));
     // One word must not drop every blueprint: `aello remove` asks before it drops one.
     assert!(cli.err(cwd.path(), &["config", "--unset", "blueprints"]).contains("aello remove"));
     assert!(cli.ok(cwd.path(), &["list"]).contains("dev"));
@@ -1491,4 +1507,27 @@ fn a_rename_names_the_project_it_could_not_reach() {
     let said = cli.ok(a.path(), &["edit", "dev", "--rename", "dev2"]);
     assert!(said.contains(&format!("{} ran 'dev' and holds no env dir now", spelled(b.path()).display())), "{said}");
     assert!(said.contains(".claude-env-dev to .claude-env-dev2 by hand"), "{said}");
+}
+
+/// A project that moved while its env was archived gets its memory and sessions back at the new path.
+#[cfg(unix)]
+#[test]
+fn unarchive_into_a_moved_project_brings_its_memory_along() {
+    let cli = Cli::new();
+    let parent = tempfile::tempdir().unwrap();
+    let (qa, qa2) = (parent.path().join("qa"), parent.path().join("qa2"));
+    std::fs::create_dir(&qa).unwrap();
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(&qa, &["add", "arc", "--model", "opus"]);
+    assert!(cli.run_claude(&qa, &["run", "arc", "-p", "hi"], &path, "").status.success());
+    let memory = |p: &Path| p.join(".claude-env-arc/projects").join(encoded(p)).join("memory");
+    std::fs::create_dir_all(memory(&qa)).unwrap();
+    std::fs::write(memory(&qa).join("precious.md"), "kept").unwrap();
+    cli.ok(&qa, &["archive", "arc", "--yes"]);
+    std::fs::rename(&qa, &qa2).unwrap();
+    cli.ok(&qa2, &["unarchive", "arc", "--project", qa2.to_str().unwrap()]);
+    let out = cli.run_claude(&qa2, &["run", "arc", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && err.contains("moved here from"), "{err}");
+    assert_eq!(std::fs::read_to_string(memory(&qa2).join("precious.md")).unwrap(), "kept");
 }

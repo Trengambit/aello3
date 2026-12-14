@@ -18,7 +18,10 @@ struct Entry {
 }
 
 fn entries(db: &Path) -> Vec<Entry> {
-    let dirs = |p: &Path| std::fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).collect::<Vec<_>>();
+    // Real folders only: a link would lead `aello prune` out of the archive.
+    let dirs = |p: &Path| {
+        std::fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).collect::<Vec<_>>()
+    };
     let name_of = |e: &std::fs::DirEntry| e.file_name().to_string_lossy().into_owned();
     let mut out = vec![];
     for project in dirs(db) {
@@ -27,7 +30,11 @@ fn entries(db: &Path) -> Vec<Entry> {
                 let name = name_of(&e);
                 let b = name.as_bytes();
                 let stamped = b.len() > 16 && b[8] == b'_' && b[15] == b'_' && b[..8].iter().chain(&b[9..15]).all(u8::is_ascii_digit);
-                let Some((sid, _)) = stamped.then(|| name[16..].split_once('_')).flatten() else { continue };
+                let Some((sid, kind)) = stamped.then(|| name[16..].split_once('_')).flatten() else { continue };
+                // The three the SessionEnd hook writes: any other stamped file here is the user's.
+                if !matches!(kind, "transcript.jsonl" | "end.jsonl" | "subagents") {
+                    continue;
+                }
                 out.push(Entry { project: name_of(&project), env: name_of(&env), session: format!("{}{sid}", &name[..16]), path: e.path() });
             }
         }

@@ -227,7 +227,7 @@ pub fn run() -> Result<()> {
         let outcome = match action? {
             None => return Ok(()),
             Some(Action::Run(name, resume)) => crate::run(&name, resume, None, &[]).map(|c| format!("{name} exited ({c})")),
-            Some(Action::Login) => crate::login().map(|_| "Login saved.".into()),
+            Some(Action::Login) => crate::login().map(|saved| if saved { "Login saved." } else { "Login cancelled: nothing saved." }.into()),
             Some(Action::Archive(name)) => crate::archive::archive(&name, None, true)
                 .map(|_| format!("Archived '{name}'. aello unarchive {name} brings it back.")),
             Some(Action::Pull) => crate::pull(None).map(|_| "Pulled: the envs of this repo are here now.".into()),
@@ -624,7 +624,6 @@ impl App {
                 );
             }
             Mode::Form(form) => {
-                let area = popup(body, 70, 60);
                 let mut lines: Vec<Line> = FIELD_LABELS
                     .iter()
                     .enumerate()
@@ -634,12 +633,17 @@ impl App {
                 lines.push(Line::from(format!("{:10}{}", "", form.role.describe())).fg(MUTED));
                 lines.push(field_line("Effort", &format!("< {} >", config::EFFORTS[form.effort]), form.focus == 4));
                 lines.push(Line::from(""));
-                lines.push(Line::from("  Model: opus, sonnet, haiku, fable or claude-*").fg(MUTED));
+                lines.push(Line::from("  Model: default, opus, sonnet, haiku, fable or claude-*").fg(MUTED));
                 lines.push(Line::from("Persona: coder, none, custom or a file path").fg(MUTED));
                 if let Some(e) = &form.error {
                     lines.push(Line::from(e.as_str()).fg(ERR));
                 }
                 let title = if form.editing.is_some() { "EDIT BLUEPRINT" } else { "ADD BLUEPRINT" };
+                // As tall as its fields, over the whole screen: at 80x24 the body pane alone hid Effort and the error.
+                // Two rows of border, and three spare for a hint or an error that wraps.
+                let rows = (lines.len() as u16 + 5).min(f.area().height);
+                let [_, band, _] = Layout::vertical([Constraint::Fill(1), Constraint::Length(rows), Constraint::Fill(1)]).areas(f.area());
+                let area = popup(band, 70, 100);
                 f.render_widget(Clear, area);
                 f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }).block(panel(title, true)), area);
             }

@@ -206,6 +206,7 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
     if env.exists() {
         bail!("{} exists — move it away before unarchiving into it", env.display());
     }
+    let came_from = origin_value(&dest, "project").map(PathBuf::from).filter(|p| p.is_absolute());
 
     if dest.join("env").exists() {
         config::move_tree(&dest.join("env"), &env)?;
@@ -213,9 +214,11 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
     }
     let mirror = place::mirror_dir(&project, &name, bp.mirror_root.as_deref());
     if dest.join("mirror").exists() {
-        if mirror.exists() {
+        if mirror.exists() && came_from.as_deref() == Some(project.as_path()) {
             // `archive` left the project's mirror in place, so it is the same or newer.
             std::fs::remove_dir_all(dest.join("mirror"))?;
+        } else if mirror.exists() {
+            println!("Kept the archived mirror: {} has one of its own.", project.display());
         } else {
             config::move_tree(&dest.join("mirror"), &mirror)?;
             println!("Moved mirror/ to {}", mirror.display());
@@ -240,6 +243,10 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
 
     cfg.blueprints.push(bp);
     config::save(&cfg)?;
+    // Into another folder than it left: the next run finds its memory and sessions under the old path's name.
+    if let Some(from) = came_from.filter(|p| *p != project && !place::env_dir(p, &name).is_dir()) {
+        notes::record_placement(&name, &from);
+    }
     notes::record_placement(&name, &project);
     let _ = std::fs::remove_file(dest.join("blueprint.toml"));
     let _ = std::fs::remove_file(dest.join("ORIGIN"));
