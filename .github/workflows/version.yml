@@ -77,9 +77,12 @@ jobs:
           echo "version=$new" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           # The builds upload into this draft; the release job publishes it.
-          notes="aello v$new — build $(git rev-parse HEAD)"
+          # Its notes are this version's CHANGELOG entries: the Releases page is where a stranger looks.
+          notes="$RUNNER_TEMP/notes.md"
+          awk -v v="$new" '$0 ~ "^## \\[" v "\\] " {f=1; next} f && /^## /{exit} f' CHANGELOG.md | sed '/./,$!d' > "$notes"
+          printf '\naello v%s, build %s\n' "$new" "$(git rev-parse HEAD)" >> "$notes"
           gh release view "v$new" >/dev/null 2>&1 \
-            || gh release create "v$new" --draft --title "v$new" --notes "$notes" --target "$(git rev-parse HEAD)"
+            || gh release create "v$new" --draft --title "v$new" --notes-file "$notes" --target "$(git rev-parse HEAD)"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

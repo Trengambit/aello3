@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- A release's page on GitHub lists that version's CHANGELOG entries. It carried
+  only the version and the build's commit.
 - Docs corrected against the code: the `--claude-md` synopsis and help list
   `custom`; `aello note --take` takes `--project`; the list of commands that
   write config.toml is complete; a seeded `.gitattributes` starting with `*
