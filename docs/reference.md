@@ -188,7 +188,7 @@ A relative `--project` is made absolute before anything records it.
 
 In the config dir (below). Written by `init`, `login`, `plan`, `config`, `add`,
 `edit`, `remove`, `pull` and the TUI. `aello config` prints it with the token
-hidden; `aello config machines.vps.note "ssh vps aello note {env} --from {from}"`
+hidden; `aello config machines.vps.note "ssh vps ~/.local/bin/aello note {env} --from {from}"`
 sets a dotted key and `--unset machines.vps` removes one. Blueprints change
 through `edit`, the token only through `login`.
 
@@ -198,7 +198,7 @@ through `edit`, the token only through `login`.
 | `oauth_token` | the shared login from `aello login`, passed to every env |
 | `plan` | `pro`, `max`, `ultra`, `team`, `enterprise` or `unknown` (`max-5x` and `max-20x`, the names before 2026-10-30, still read) |
 | `machine` | this machine as the other machines' ssh aliases name it (`vps`, `laptop-main`); a top-level key, above the first `[[blueprints]]`. Routed notes are signed `<env>@<machine>` with it |
-| `[machines.<name>].note` | how a note reaches machine `<name>`: a command, split on whitespace (no shell), `{env}` and `{from}` filled in, the note on its stdin. Listed in every env's `/note` skill. Example: `note = "ssh vps aello note {env} --from {from}"` |
+| `[machines.<name>].note` | how a note reaches machine `<name>`: a command, split on whitespace (no shell), `{env}` and `{from}` filled in, the note on its stdin. Listed in every env's `/note` skill. Over ssh, name the other machine's aello by its full path: a command run by ssh does not get the login shell's `PATH`. Example: `note = "ssh vps ~/.local/bin/aello note {env} --from {from}"` |
 | `[[blueprints]].name` | the blueprint |
 | `.model` | alias or `claude-*` id, written to the env's `settings.json` |
 | `.agent` | `claude`; anything else is refused at run (0.2 Cline blueprints) and can only be removed |

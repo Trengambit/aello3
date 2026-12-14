@@ -172,7 +172,7 @@ coder` takes theirs.
 
 Notes cross machines too. Name this machine and give each other machine a route
 in `config.toml` (`aello config machine laptop-main`, `aello config
-machines.vps.note "ssh vps aello note {env} --from {from}"`), then `aello note SysAdmin@vps` (or `/note SysAdmin@vps`) sends
+machines.vps.note "ssh vps ~/.local/bin/aello note {env} --from {from}"`), then `aello note SysAdmin@vps` (or `/note SysAdmin@vps`) sends
 along it:
 
 ```toml
@@ -182,11 +182,14 @@ machine = "laptop-main"
 # ...
 
 [machines.vps]
-note = "ssh vps aello note {env} --from {from}"
+note = "ssh vps ~/.local/bin/aello note {env} --from {from}"
 ```
 
 The route is any command that takes the note on stdin: ssh straight to
 `aello note`, or a script that drops it in a queue the target machine pulls.
+Give the other machine's aello by its full path, as here: a command run by
+ssh does not get the login shell's `PATH`, so a bare `aello` installed in
+`~/.local/bin` is usually not found there.
 The `/note` and `/note-read` skills need nothing else: the routed machines are
 written into `/note` on every run, and a note from another machine arrives
 under `## from <env>@<machine>`, which is also where the answer goes.

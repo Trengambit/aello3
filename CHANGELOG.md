@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Docs: the ssh note route is written with the other machine's full path,
+  `ssh vps ~/.local/bin/aello note {env} --from {from}`. The bare `aello` the
+  guide and reference showed is not found on a stock Ubuntu or Debian, where a
+  command run by ssh does not get `~/.local/bin` on its `PATH`; the route then
+  failed with exit status 127. Troubleshooting has the entry.
+
 - The seeded `version.yml` also runs on `master`. A stock `git init` still
   names the first branch master, and the workflow fired on main only, so a
   new project following the guide never got a version bump. It now triggers

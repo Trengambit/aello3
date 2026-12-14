@@ -163,6 +163,13 @@ short question instead.
 
 ## Notes and handoff
 
+**"<env>@<machine>: the route `ssh ...` failed (exit status: 127)".** The
+other machine did not find `aello`: a command run by ssh gets sshd's `PATH`,
+not the login shell's, and `~/.local/bin` is not on it. Put the full path in
+the route: `aello config machines.<machine>.note "ssh <machine>
+~/.local/bin/aello note {env} --from {from}"`. Status 255 is ssh itself
+failing to connect.
+
 **A note was never delivered.** `aello note` refuses unknown names and
 suggests close ones, so check the sender's output first. If the target is
 placed in several projects it asked for `--project`. A note lands at the
