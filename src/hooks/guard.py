@@ -42,6 +42,8 @@ BASH_RULES = [
     # `-n` alone or after commit's boolean shorts; a `$(...)` on the line is skipped whole.
     (r"\s--no-verify\b|" + GIT + r"commit\b(?:[^\n;|&()]|\([^()\n]*\))*\s-[apioqvsez]*n[a-zA-Z]*\b|" + HOOKS_PATH, "never `--no-verify`, `-n`, or setting or unsetting `core.hooksPath` (`.githooks` aside): a blocked commit means the pre-commit hook found key material"),
     (GIT + r"push\b[^\n;|&]*(\s-[a-zA-Z]*f[a-zA-Z]*\b|\s--force\b|\s--force-with-lease\b|\s\+[^\s;|&])", "never force-push"),
+    # Not a dry run: `-n` only lists.
+    (GIT + r"clean\b(?![^\n;|&]*\s(?:-[a-zA-Z]*n[a-zA-Z]*|--dry-run)(?![\w-]))[^\n;|&]*\s-[a-zA-Z]*[xX]", "never `git clean -x` or `-X`: the env dir, unread notes and the resume note are gitignored, and it deletes them"),
     (GIT + r"rebase\s+--continue\b|" + GIT + r"checkout\s+--(ours|theirs)\b", "never resolve a rebase inside a session: `git rebase --abort` and report the files"),
     (r"(>>?\s*[^\s;|&<>]*|(?:\b(?:rm|mv|tee|sed\s+-i)|" + PS_START + r"(?i:Remove-Item|ri|del|erase|Move-Item|Set-Content|Add-Content|Out-File))\s[^\n;|&]*)\.NOTE\.md\b", "never edit or delete a `*.NOTE.md` by hand; `aello note` writes them and `aello note --take` moves them"),
     (r"\brm(?!(?:\s+-[\w-]+)*\s+--cached(?:\s|$))(?:\s+-[\w-]+)*?\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s)[^\n;|&]*\.claude-env-|" + PS_START + r"(?i:(?:Remove-Item|ri|del|erase|rd|rmdir)(?=[^\n;|&]*\s-r\w*)\s[^\n;|&]*\.claude-env-)", "never delete an env dir; `aello remove` or the user does that"),
@@ -83,8 +85,9 @@ elif tool in ("Write", "Edit"):
     elif "/.claude-env-" in path:
         inside = path.split("/.claude-env-", 1)[1].split("/", 1)
         sub = inside[1] if len(inside) > 1 else ""
-        if base != ".aello-keep" and not sub.startswith(("projects/", "inbox/", "commands/")):
-            reason = "the env dir is rewritten on every `aello run`; memory under projects/ and slash commands under commands/ are the parts to edit"
+        own_skill = sub.startswith("skills/") and not re.match(r"skills/(sync|handoff|note|note-read)/", sub)
+        if base not in (".aello-keep", ".aello-nomirror") and not own_skill and not sub.startswith(("projects/", "inbox/", "commands/")):
+            reason = "the env dir is rewritten on every `aello run`; memory under projects/, slash commands under commands/ and skills of your own under skills/ are the parts to edit"
 
 if reason:
     print(json.dumps({

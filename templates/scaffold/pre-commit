@@ -72,6 +72,11 @@ for f in $staged; do
     if printf '%s\n' "$blob" | grep -Eq '^-----BEGIN [A-Z ]*PRIVATE KEY-----[[:space:]]*$'; then
         note "$f contains an armored PRIVATE KEY block"
     fi
+    # A service-account file holds the key inside a JSON string, its line
+    # breaks written as \n: the opening quote, the marker, then key material.
+    if printf '%s\n' "$blob" | grep -Eq '"-----BEGIN [A-Z ]*PRIVATE KEY-----\\n[A-Za-z0-9+/]{20,}'; then
+        note "$f contains a PRIVATE KEY inside a JSON string"
+    fi
     if printf '%s\n' "$blob" | grep -Eq '^PuTTY-User-Key-File'; then
         note "$f contains a PuTTY private key"
     fi

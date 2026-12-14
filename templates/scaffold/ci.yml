@@ -28,7 +28,15 @@ jobs:
           # The manifest may sit below the root (web/package.json);
           # the first match sorted, so the root wins when there are several.
           node_dir=$(find . -maxdepth 3 -name package.json -not -path '*/node_modules/*' -printf '%h\n' | sort | head -1)
-          if [ -n "$node_dir" ]; then
+          # The Node steps below are npm's. Another manager's lockfile is a
+          # project with its own install: say so and skip, do not fail it.
+          other=''
+          for f in pnpm-lock.yaml yarn.lock bun.lock bun.lockb; do
+            if [ -n "$node_dir" ] && [ -f "$node_dir/$f" ]; then other=$f; break; fi
+          done
+          if [ -n "$other" ] && [ ! -f "$node_dir/package-lock.json" ]; then
+            echo "::notice::$node_dir/$other found: the Node steps here are npm's and are skipped. Add this project's own install, test and audit steps to ci.yml."
+          elif [ -n "$node_dir" ]; then
             echo "node=1" >> "$GITHUB_OUTPUT"
             echo "node_dir=$node_dir" >> "$GITHUB_OUTPUT"
           fi

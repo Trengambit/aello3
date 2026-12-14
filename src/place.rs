@@ -2019,6 +2019,10 @@ mod tests {
             format!("      - \"POSTGRES_{pw}=supersecretpw\""),
             // A key is a key after a keyword too, when it happens to hold no digit.
             format!("{}: ghp_{}", tk.to_lowercase(), "AbCdEfGh".repeat(5)),
+            // A generic account's name as the start of a real one is a real one.
+            format!("/{}/{}/x", "home", "userbob"),
+            // A service-account file: the key sits inside a JSON string.
+            format!("  \"private_key\": \"-----BEGIN {} KEY-----\\n{}\\n\",", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC"),
         ];
         // Ordinary code and the generic names docs use.
         let passed = [
@@ -2039,6 +2043,11 @@ mod tests {
             r#"token = headers["Authorization"]"#,
             r#"connect(password=environ["DB_PASSWORD"])"#,
             "    token: Optional[SecretStr]",
+            // What stock containers and CI images run as, an image name, a package version.
+            "WORKDIR /home/node/app",
+            r#"  "workspaceFolder": "/home/vscode/ws","#,
+            "background: url(img/logo@2x.png);",
+            "npm install ./vendor/widget@1.2.3.tgz",
             // A long slug that starts like OpenAI's keys is words and dashes.
             "git checkout sk-add-support-for-multiple-currencies-in-checkout-page",
             "    token: SecretStr",
@@ -2176,6 +2185,12 @@ mod tests {
             let (ok, out) = git(&["commit", "-qm", "x"]);
             assert!(!ok && out.contains("memory.md contains what looks like a live provider API key"), "{key}: {out}");
         }
+        git(&["rm", "-q", "--cached", "memory.md"]);
+        let sa = format!("{{\n  \"private_key\": \"-----BEGIN {} KEY-----\\n{}\\n\"\n}}\n", "PRIVATE", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC");
+        std::fs::write(project.join("sa.json"), sa).unwrap();
+        git(&["add", "sa.json"]);
+        let (ok, out) = git(&["commit", "-qm", "x"]);
+        assert!(!ok && out.contains("sa.json contains a PRIVATE KEY inside a JSON string"), "{out}");
     }
 
     /// A `.local` env file is never meant for git; `.env.development` often is.
@@ -2643,6 +2658,13 @@ mod tests {
         ] {
             assert!(!denied("Bash", serde_json::json!({"command": cmd})), "{cmd}");
         }
+        // Ignored files are where the env dir and the notes live.
+        for cmd in ["git clean -fdx", "git clean -xdf", "git -C /p clean -f -X", "git clean -ffdx ."] {
+            assert!(denied("Bash", serde_json::json!({"command": cmd})), "{cmd}");
+        }
+        for cmd in ["git clean -fd", "git clean -nxd", "git clean --dry-run -x", "git clean -n -X"] {
+            assert!(!denied("Bash", serde_json::json!({"command": cmd})), "{cmd}");
+        }
         // A long line is judged in the time a short one is.
         let long = "rm -r x ".repeat(2500);
         let started = std::time::Instant::now();
@@ -2747,6 +2769,10 @@ mod tests {
         // The env's commands/ holds the user's slash commands: writing there passes.
         assert!(!denied("Write", serde_json::json!({"file_path": "/p/.claude-env-dev/commands/deploy.md"})));
         assert!(denied("Write", serde_json::json!({"file_path": "/p/.claude-env-dev/skills/sync/SKILL.md"})));
+        // A skill of the user's own is theirs to write; aello's four are rewritten on every run.
+        assert!(!denied("Write", serde_json::json!({"file_path": "/p/.claude-env-dev/skills/deploy-check/SKILL.md"})));
+        assert!(!denied("Write", serde_json::json!({"file_path": "/p/.claude-env-dev/skills/deploy-check/.aello-nomirror"})));
+        assert!(denied("Edit", serde_json::json!({"file_path": "/p/.claude-env-dev/settings.json"})));
     }
 
     #[test]
