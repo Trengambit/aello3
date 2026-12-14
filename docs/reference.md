@@ -287,8 +287,11 @@ ends at a quote, whitespace or the end of the line (`password=... # comment`
 and `--password=... -h db` count); after `:`, one that ends at a quote or the
 end of the line; whatever the keyword's case (`DB_PASSWORD=`). So `token:
 Option<&str>` and `token: string | null;` are not reported, nor is an unquoted
-value of letters and underscores only (`self.password = password`, `token:
-SecretStr`): unquoted, a value needs a digit or a sign. Placeholders (`example`, `xxx`,
+name on the right: a value of letters and underscores only after `:` or after
+an `=` with a space beside it (`self.password = password`, `token:
+SecretStr`), or an indexed name (`secret = secrets[0]`). So `password:
+hunterhunter` needs a digit or a sign to be seen, while `PASSWORD=hunterhunter`
+counts. Placeholders (`example`, `xxx`,
 `/home/user`, `noreply`, `git@` remotes, `.local` addresses) are judged on the
 matched text alone. Without `gh`, or when it cannot answer, it says which,
 naming the OWNER/REPO it asked about or the URL, and lets the push through).

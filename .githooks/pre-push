@@ -64,14 +64,18 @@ home='(/home/|/Users/|[A-Za-z]:\\+Users\\+)[A-Za-z0-9._-]+'
 # The keyword in any case (DB_PASSWORD=), then a literal value: after `=`, one
 # that ends at a quote, whitespace or the end of the line; after `:`, at a quote
 # or the end of the line. `token = cfg.token.clone();`, `token: Option<&str>` and
-# `token: string | null;` are code, not credentials. Nor is a bare word on the
-# right (`self.password = password`, `token: SecretStr`): $code drops a value of
-# letters and underscores only, so an unquoted password needs a digit or a sign
-# to be seen.
-cred='([Pp][Aa][Ss][Ss][Ww]([Oo][Rr])?[Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Tt][Oo][Kk][Ee][Nn])[ "'"'"']*(:[ ]*["'"'"']?[^] "'"'"'<>$().;,[]{6,}(["'"'"']|[[:space:]]*$)|=[ ]*["'"'"']?[^] "'"'"'<>$().;,[]{6,}(["'"'"']|[[:space:]]|$))'
-keys='^-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{40,}|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
+# `token: string | null;` are code, not credentials. Nor is a name on the right:
+# $code drops an unquoted value of letters and underscores only after `:` or a
+# spaced `=` (`self.password = password`, `token: SecretStr`), and an indexed
+# name (`secret = secrets[0]`, `token = headers["Authorization"]`). So
+# `password: hunterhunter` needs a digit or a sign to be seen, while
+# `PASSWORD=hunterhunter`, with no space at the `=`, counts as it is. What starts
+# like a provider key ($pre) is never a name.
+cred='([Pp][Aa][Ss][Ss][Ww]([Oo][Rr])?[Dd]|[Ss][Ee][Cc][Rr][Ee][Tt]|[Aa][Pp][Ii][_-]?[Kk][Ee][Yy]|[Tt][Oo][Kk][Ee][Nn])[ "'"'"']*(:[ ]*["'"'"']?[^ "'"'"'<>$().;,]{6,}(["'"'"']|[[:space:]]*$)|=[ ]*["'"'"']?[^ "'"'"'<>$().;,]{6,}(["'"'"']|[[:space:]]|$))'
+keys='^-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|(^|[^A-Za-z0-9_-])sk-((proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{40,})|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'
 rx="$ip|$mail|$home|$cred|$keys"
-code=$(printf '%s[ \t\r]*$' '^[A-Za-z_ "'"'"'-]*[:=][ ]*[A-Za-z_]+["'"'"']?')
+code=$(printf '%s[ \t\r]*$' '^[A-Za-z_ "'"'"'-]*((:[ ]*|[ ]+=[ ]*|=[ ]+)[A-Za-z_]+["'"'"']?|[:=][ ]*[A-Za-z_][A-Za-z0-9_]*\[([^]"'"'"']*\])?["'"'"']?)')
+pre='[:=][ ]*(AKIA|gh[pousr]_|github_pat_|AIza|sk_live_)'
 # Placeholders, the generic names docs use, ssh remotes and .local names. Judged
 # on the matched text alone (lowercased), never the path or the rest of the
 # line: a key under examples/ or beside the word "example" is still a key.
@@ -85,7 +89,7 @@ while read -r _local_ref local_sha _remote_ref _remote_sha; do
     found=$(git grep -nIoE -e "$rx" "$local_sha" -- . \
         ':(exclude).githooks' ':(exclude)package-lock.json' ':(exclude)*.lock' 2>/dev/null \
         | sed "s/^$local_sha://" \
-        | allow=$allow code=$code awk '{ m = $0; sub(/^[^:]*:[0-9]+:/, "", m); if (tolower(m) !~ ENVIRON["allow"] && m !~ ENVIRON["code"]) print }' \
+        | allow=$allow code=$code pre=$pre awk '{ m = $0; sub(/^[^:]*:[0-9]+:/, "", m); if (tolower(m) !~ ENVIRON["allow"] && (m !~ ENVIRON["code"] || m ~ ENVIRON["pre"])) print }' \
         | head -40)
     [ -n "$found" ] && hits="$hits$found
 "

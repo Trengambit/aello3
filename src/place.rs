@@ -1873,6 +1873,14 @@ mod tests {
             format!("an example beside {ghp}"),
             format!("{}={}.{}.sig", tk.to_lowercase(), "eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0"),
             format!("the bot's key is {}-{}-{}", "sk", "proj", "aB3dE6gH9jK2_mN5-pQ8".repeat(4)),
+            // A bracket is a password's character like any other, quoted or not.
+            format!("{} = \"p@ss[w0rd]99\"", pw.to_lowercase()),
+            format!("{pw}=Xk9]mQ2[vL7z"),
+            // No space at the `=`: an env file's or a compose file's value, letters only or not.
+            format!("DB_{pw}=correcthorsebatterystaple"),
+            format!("      - \"POSTGRES_{pw}=supersecretpw\""),
+            // A key is a key after a keyword too, when it happens to hold no digit.
+            format!("{}: ghp_{}", tk.to_lowercase(), "AbCdEfGh".repeat(5)),
         ];
         // Ordinary code and the generic names docs use.
         let passed = [
@@ -1890,6 +1898,11 @@ mod tests {
             "        self.api_key = api_key",
             "token = new_token",
             "secret = secrets[0]",
+            r#"token = headers["Authorization"]"#,
+            r#"connect(password=environ["DB_PASSWORD"])"#,
+            "    token: Optional[SecretStr]",
+            // A long slug that starts like OpenAI's keys is words and dashes.
+            "git checkout sk-add-support-for-multiple-currencies-in-checkout-page",
             "    token: SecretStr",
             // The same line quoted in source: the value opens with no quote, so the closing one is not its end.
             r#"    lines.push("self.password = password");"#,
@@ -2045,7 +2058,7 @@ mod tests {
         };
         git(&["init", "-q"]);
         place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
-        for name in [".env.development.local", ".env.test.local", "web/.env.local", ".env.prod"] {
+        for name in [".env.development.local", ".env.test.local", ".env.a.b.local", "web/.env.local", ".env.prod"] {
             std::fs::create_dir_all(project.join(name).parent().unwrap()).unwrap();
             std::fs::write(project.join(name), "A=1\n").unwrap();
             git(&["add", "-f", name]);
@@ -2474,9 +2487,26 @@ mod tests {
         ] {
             assert!(denied("Bash", serde_json::json!({"command": cmd})), "{cmd}");
         }
-        for cmd in ["git -C /p add src/a.rs", "git log -n 5"] {
+        for cmd in [
+            "git -C /p add src/a.rs",
+            "git log -n 5",
+            // A file name is not a flag, and a word `rm` is not the command's own flags.
+            "git add -- -Auth.txt",
+            "git add \"notes/meeting -Aug.md\"",
+            "git add -N src/a.rs",
+            "grep -n \"rm \" -r .claude-env-dev/hooks/",
+            "docker run --rm -it -v $PWD:/w alpine cp -r /w/src /w/.claude-env-dev/x",
+            "rm -f a.txt -- -r .claude-env-dev",
+            "git rm --cached -r .claude-env-dev",
+            "git rm -r --cached .claude-env-dev",
+        ] {
             assert!(!denied("Bash", serde_json::json!({"command": cmd})), "{cmd}");
         }
+        // A long line is judged in the time a short one is.
+        let long = "rm -r x ".repeat(2500);
+        let started = std::time::Instant::now();
+        assert!(!denied("Bash", serde_json::json!({"command": long})));
+        assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
         // Setting or unsetting core.hooksPath is denied, in any case; reading it, grepping
         // for it and the `.githooks` activation aello's own note gives pass.
         for cmd in [

@@ -39,7 +39,7 @@ staged=$(git diff --cached --name-only --diff-filter=ACMR -z | tr '\0' '\n')
 # and so is a checked-in default such as .env.development. A .local one never is.
 echo "$staged" | grep -Eq '(^|/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$' \
   && note "an SSH private key file is staged"
-echo "$staged" | grep -Eq '(^|/)\.env(\.production|\.prod)?$|(^|/)\.env(\.[A-Za-z0-9_-]+)?\.local$' \
+echo "$staged" | grep -Eq '(^|/)\.env(\.production|\.prod)?$|(^|/)\.env(\.[A-Za-z0-9_-]+)*\.local$' \
   && note "a real .env file is staged (.env.example is fine, this is not)"
 echo "$staged" | grep -Eiq '\.(pem|pfx|p12|jks|keystore|ppk|kdbx)$' \
   && note "a key/certificate bundle is staged"
@@ -47,9 +47,11 @@ echo "$staged" | grep -Eq '(^|/)(\.netrc|_netrc|\.pgpass|\.htpasswd)$' \
   && note "a credential file is staged"
 
 # ---- content: only what cannot be anything but a real secret ----------------
-# Provider keys. The last form is OpenAI's (sk-proj-…, the older sk-…): it has no
-# fixed length, so it must start a word and run long.
-keyrx='AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|sk-or-[A-Za-z0-9-]{24,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{40,}'
+# Provider keys. The last form is OpenAI's: sk-proj-, sk-svcacct- or sk-admin-
+# and a long tail, or the older sk- and letters and digits only. It has no fixed
+# length, so it must start a word and run long; a branch named sk-fix-the-… is
+# words and dashes, and passes.
+keyrx='AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|AIza[0-9A-Za-z_-]{35}|sk_live_[0-9A-Za-z]{20,}|xox[baprs]-[0-9A-Za-z]{8,}-[0-9A-Za-z]{8,}|sk-ant-[A-Za-z0-9_-]{20,}|github_pat_[A-Za-z0-9_]{22,}|sk-or-v1-[0-9a-f]{32,}|sk-or-[A-Za-z0-9-]{24,}|(^|[^A-Za-z0-9_-])sk-((proj|svcacct|admin)-[A-Za-z0-9_-]{40,}|[A-Za-z0-9]{40,})'
 # One cheap look per file comes first: a repo's first commit stages every file
 # it has, and the checks below cost several processes each.
 any="-----BEGIN [A-Z ]*PRIVATE KEY-----|PuTTY-User-Key-File|knock|$keyrx"

@@ -85,16 +85,22 @@
 - The seeded `version.yml` also runs on `master`. A stock `git init` still
   names the first branch master, and the workflow fired on main only, so a
   new project following the guide never got a version bump. It now triggers
-  on both and pushes back to the branch it ran on. A project that already has
-  the file keeps its own: add `master` to `branches:` there by hand.
+  on both and pushes back to the branch that was pushed; a manual run bumps
+  the default branch. A project that already has the file keeps its own: add
+  `master` to `branches:` there by hand.
 
 - Git hooks v5, replacing aello's own older copies on the next run:
-  - pre-push no longer blocks ordinary Python on a public repo. A bare name on
-    the right of a credential word (`self.password = password`, `token =
-    new_token`, `token: SecretStr`, `secret = secrets[0]`) counted as a
-    password, because no `;` ends the line. An unquoted value now needs a
-    digit or a sign to count; a quoted one counts as before.
-  - both hooks know OpenAI keys (`sk-proj-…` and the older `sk-…`).
+  - pre-push no longer blocks ordinary Python on a public repo. A name on the
+    right of a credential word (`self.password = password`, `token =
+    new_token`, `token: SecretStr`, `secret = secrets[0]`, `token =
+    headers["Authorization"]`) counted as a password, because no `;` ends the
+    line. An unquoted value of letters and underscores only is now read as a
+    name after `:` or after an `=` with a space beside it, and so is an
+    indexed name. So `password: hunterhunter` needs a digit or a sign to be
+    seen. `PASSWORD=hunterhunter`, a quoted value and anything that starts
+    like a provider key count as before.
+  - both hooks know OpenAI keys (`sk-proj-…`, `sk-svcacct-…`, `sk-admin-…`
+    and the older `sk-…` of letters and digits).
   - pre-commit also refuses `.env.<anything>.local`; `.env.development` and
     the like, often checked in on purpose, still pass.
   - pre-commit looks at each staged file once before its detailed checks: a
