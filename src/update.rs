@@ -64,10 +64,20 @@ pub fn run(force: bool) -> Result<Option<PathBuf>> {
         bail!("checksum mismatch — refusing to install\n  expected {want}\n  got      {got}");
     }
 
-    let exe = std::env::current_exe()?;
+    let exe = install_path(std::env::current_exe()?);
     replace_binary(&exe, &buf)?;
     println!("Updated to {latest}.");
     Ok(Some(exe))
+}
+
+/// Where this binary is installed. On Linux `current_exe` reads /proc/self/exe,
+/// which says `<path> (deleted)` once an update in another window has replaced
+/// the file: the install goes to the path, not to a new file of that name.
+fn install_path(exe: PathBuf) -> PathBuf {
+    match exe.to_str().and_then(|s| s.strip_suffix(" (deleted)")) {
+        Some(real) if !exe.exists() => PathBuf::from(real),
+        _ => exe,
+    }
 }
 
 /// The newest release when it is newer than this binary, asked of GitHub at
@@ -188,6 +198,17 @@ pub fn sweep_old_binaries() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_update_goes_to_the_path_a_replaced_binary_had() {
+        let dir = tempfile::tempdir().unwrap();
+        let gone = dir.path().join("aello (deleted)");
+        assert_eq!(install_path(gone.clone()), dir.path().join("aello"));
+        // A file really named that is the binary.
+        std::fs::write(&gone, "").unwrap();
+        assert_eq!(install_path(gone.clone()), gone);
+        assert_eq!(install_path(dir.path().join("aello")), dir.path().join("aello"));
+    }
 
     #[test]
     fn the_release_is_asked_for_once_a_day_and_a_failure_keeps_the_answer() {

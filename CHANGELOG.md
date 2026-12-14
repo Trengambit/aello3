@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- The TUI's `u` (and `aello update`) installs to the binary's path when another
+  window has already replaced it. On Linux the running binary's path then reads
+  `<path> (deleted)`, and the new build was written to a stray file of that
+  name beside the real one.
 - `aello search` skips a transcript it cannot open and names it on stderr. One
   unreadable file made the whole search fail and show none of the hits in the
   others.
