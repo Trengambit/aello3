@@ -19,8 +19,8 @@
   - pre-push no longer blocks the accounts stock containers and CI images run
     as (`/home/node`, `/home/vscode`, `/home/ubuntu` and the like), image
     names such as `logo@2x.png`, or package versions such as `name@1.2.3.tgz`.
-    The generic names are matched whole: `/home/userbob` passed as
-    `/home/user`.
+    The generic names are matched whole: a real account whose name began
+    with `user` passed as `/home/user`.
   - both hooks see a private key inside a JSON string, as a service-account
     file holds it.
 - The guard refuses `git clean -x` and `-X`: the env dir, unread notes and the
