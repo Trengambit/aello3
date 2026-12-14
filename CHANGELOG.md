@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- Docs corrected against the code: the `--claude-md` synopsis and help list
+  `custom`; `aello note --take` takes `--project`; the list of commands that
+  write config.toml is complete; a seeded `.gitattributes` starting with `*
+  text=auto` is documented; an archived `blueprint.toml` comes back as it is
+  (only a hand-made archive's `mirror/blueprint.toml` maps a persona path to
+  `custom`); a settings.json BOM goes the next time aello changes the file;
+  `.aello-adopted` is gone once the session starts; the encoded project path
+  replaces each character that is not a letter or digit; a hook script named
+  like a retired 0.2 one is removed; same-named project folders share one
+  transcript folder; the installer verifies only where `sha256sum` or `shasum`
+  exists.
 - `aello run --resume <name>` runs that blueprint and resumes its latest
   session. The name was read as a session id, and with several blueprints the
   error said no name was given. A real session id after the name works as

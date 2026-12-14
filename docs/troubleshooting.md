@@ -84,7 +84,7 @@ to start a silently persona-less env.
 
 **"'<name>' moved here from <path>: its memory and sessions came along."**
 Claude Code files an env's memory and sessions under the project's path, in
-`.claude-env-<name>/projects/<the path, every other character a dash>/`. After
+`.claude-env-<name>/projects/<the path, each character that is not a letter or digit a dash>/`. After
 a project folder is moved, the next `aello run` there renames that folder to
 the new path. It does so when a place the env has run in no longer holds it
 and the new path has no folder yet; `placements.json` needs no edit. If the
@@ -323,4 +323,7 @@ leave `Cargo.lock` one behind.
 - `<config dir>/notes.jsonl`: every note delivered.
 - `<contextdb>/<project>/<env>/`: every session's transcript, with an `_end.jsonl`
   record naming the reason it ended and whether the archive verified.
-- `.claude-env-<name>/.aello-adopted`: what the last launch took from the mirror.
+  `<project>` is the folder's name, not its path: two projects with the same
+  folder name running the same env share one folder, in `aello search` and
+  when `aello archive` moves it.
+- The session's first lines, and `aello run`'s stderr: what the launch took from the mirror (`.claude-env-<name>/.aello-adopted` holds it only until the session starts and reads it).

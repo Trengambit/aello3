@@ -31,7 +31,8 @@ curl -fsSL https://raw.githubusercontent.com/Trengambit/aello3/main/install.sh |
 
 The script installs the release marked Latest into `~/.local/bin`
 (`AELLO_BIN_DIR` overrides it), after checking it against the release's
-`SHA256SUMS`. No GitHub login is needed.
+`SHA256SUMS` with `sha256sum` or `shasum` (with neither on the machine it says
+so and installs unverified). No GitHub login is needed.
 
 On Windows, in PowerShell, into `%USERPROFILE%\.local\bin`:
 

@@ -11,7 +11,7 @@ aello init                                         login, plan, then a first blu
 aello login                                        store the shared login (runs `claude setup-token`), then ask the plan
 aello plan [pro|max|ultra|team|enterprise|unknown]   show or set the plan behind the login
 aello config [key [value] | --unset key]          show config.toml with the token hidden, or get, set or remove one key
-aello add <name> --model M [--claude-md coder|none|PATH] [--role maintainer|contributor|local|standalone] [--effort low|medium|high|xhigh|max]
+aello add <name> --model M [--claude-md coder|none|custom|PATH] [--role maintainer|contributor|local|standalone] [--effort low|medium|high|xhigh|max]
 aello list [--json]
 aello edit <name> [--rename N] [--model M] [--claude-md P] [--role R] [--effort E] [--mirror-dir PATH|-]
 aello remove <name> [--yes] [--purge]
@@ -22,7 +22,7 @@ aello pull [--project DIR]
 aello restore <name> [--project DIR]
 aello persona <name> [--from FILE] [--project DIR]
 aello note <Env>[@<machine>]... [--from NAME] [--project DIR] < note.md
-aello note --take
+aello note --take [--project DIR]
 aello mirror
 aello search <text>
 aello prune <days> [--yes]
@@ -87,8 +87,10 @@ A relative `--project` is made absolute before anything records it.
   `dev-old`, and so do its root notes and transcript archive: `dev.HANDOFF.md`
   and `dev.NOTE.md` come back as `dev-old.HANDOFF.md` and `dev-old.NOTE.md`; a
   dir name that is not a valid blueprint name is refused. A
-  persona path in an archived `blueprint.toml` becomes `custom` and is never
-  read. Whatever already existed at the destination is left in the archive
+  hand-made archive with no `blueprint.toml` of its own is described by its
+  `mirror/blueprint.toml`, where a persona path becomes `custom` and is never
+  read; the `blueprint.toml` that `aello archive` wrote is yours and comes
+  back as it is, persona path included. Whatever already existed at the destination is left in the archive
   and named.
 - `run`: the name is optional with exactly one blueprint. `--resume` alone
   continues the latest session. `-p` runs one prompt headless and exits, and
@@ -187,7 +189,9 @@ A relative `--project` is made absolute before anything records it.
 ## config.toml
 
 In the config dir (below). Written by `init`, `login`, `plan`, `config`, `add`,
-`edit`, `remove`, `pull` and the TUI. `aello config` prints it with the token
+`edit`, `remove`, `pull`, `archive`, `unarchive`, `persona --from`, a
+`restore` that renames to the mirror's casing, the first `run` that asks the
+plan, and the TUI. `aello config` prints it with the token
 hidden; `aello config machines.vps.note "ssh vps ~/.local/bin/aello note {env} --from {from}"`
 sets a dotted key and `--unset machines.vps` removes one. Blueprints change
 through `edit`, the token only through `login`.
@@ -263,7 +267,9 @@ skills) and generated ones marked `.aello-keep`. aello never writes or prunes th
 Scaffold, written only when absent. Every role: `.gitignore` lines
 `.claude-env-*`, `*.HANDOFF.md`, `*.NOTE.md`. Maintainer, contributor and
 local: `CHANGELOG.md`, and when `.git` exists a `.gitattributes` line
-`.githooks/* text eol=lf`, `.githooks/pre-commit` (`aello-pre-commit v5`:
+`.githooks/* text eol=lf` (where the GitHub files below are seeded, a new
+`.gitattributes` starts with `* text=auto`, which normalises line endings for
+the whole repo), `.githooks/pre-commit` (`aello-pre-commit v5`:
 refuses staged provider keys and tokens (AWS, GitHub, Google, Stripe, Slack,
 Anthropic, OpenRouter and OpenAI forms), private keys, key bundles and the
 env files `.env`, `.env.production`, `.env.prod` and any `.env*.local`, in
@@ -317,7 +323,8 @@ A 0.2 `~/aello/contextdb` is moved here on the first run.
 
 aello owns these keys and leaves every other key and hook alone. A file that
 does not parse is left untouched, with a warning; one that starts with a UTF-8
-BOM, as Windows editors write it, is read and rewritten without it.
+BOM, as Windows editors write it, is read, and written without it the next
+time aello changes the file.
 
 | key | value |
 |---|---|
@@ -326,7 +333,7 @@ BOM, as Windows editors write it, is read and rewritten without it.
 | `includeCoAuthoredBy` | `false` when absent; the env is already the author |
 | `cleanupPeriodDays` | `5` when absent or at aello's old `10` or `365`; any other value is yours |
 | `statusLine` | `aello statusline`, unless you set your own |
-| `hooks` | aello's seven groups: those whose command runs `$CLAUDE_CONFIG_DIR/hooks/<script>`. Your groups are kept, one that only shares a script name (your own `guard.py`) included. The `session-end.py` entry carries `"timeout": 60`, so a long session is archived before Claude Code exits (SessionEnd hooks get 1.5 s by default); a timeout you set there is kept |
+| `hooks` | aello's seven groups: those whose command runs `$CLAUDE_CONFIG_DIR/hooks/<script>`. Your groups are kept, one that only shares a script name (your own `guard.py`) included; the exception is a script in the env's `hooks/` named like one aello 0.2 shipped and has retired (`speak.py`, `post-compact.py`, `duck.py`, `focus.py`, `notify.py`, `win_audio.ps1`): that file and its group are removed, so give your own another name. The `session-end.py` entry carries `"timeout": 60`, so a long session is archived before Claude Code exits (SessionEnd hooks get 1.5 s by default); a timeout you set there is kept |
 | `skipDangerousModePermissionPrompt`, `permissions.defaultMode` | `true` and `bypassPermissions`, in a new file only |
 
 ## Hooks

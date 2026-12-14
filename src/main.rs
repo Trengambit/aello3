@@ -34,7 +34,7 @@ enum Cmd {
         /// opus, sonnet, haiku, fable, default, or a full claude-* id.
         #[arg(long)]
         model: String,
-        /// Persona: coder, none, or a path to a CLAUDE.md file.
+        /// Persona: coder, none, custom (a CLAUDE.md you write in the env), or a path to a CLAUDE.md file.
         #[arg(long, default_value = "none")]
         claude_md: String,
         #[arg(long, value_enum, default_value = "standalone")]

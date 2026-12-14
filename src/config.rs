@@ -79,7 +79,7 @@ pub enum Plan {
     Ultra,
     Team,
     Enterprise,
-    /// Asked and declined; sets nothing.
+    /// Asked and declined: recorded, and no plan is passed to Claude Code.
     Unknown,
 }
 
