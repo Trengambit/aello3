@@ -2,6 +2,24 @@
 
 ## [Unreleased]
 
+- `aello restore` in a moved project follows the move first. It created the new
+  path's folder, so the next run found nothing to take and the old path's
+  sessions stayed behind without a word.
+- An env dir recreated from the mirror keeps a resume note already at the
+  project root: `/handoff` writes it after the last launch mirrored the older
+  one, which replaced it.
+- A project copied together with its env dir, or moved in a way that left two
+  candidate folders, starts from the mirror's memory. It started from the two
+  seed notes, and the same launch wrote that seed index over the tracked
+  mirror's `MEMORY.md`.
+- A standalone blueprint removes only a mirror its own env wrote under an
+  earlier git role. A same-named mirror that a clone carries is another desk's:
+  `aello run` and `aello pull` deleted it from the working tree.
+- A skill of your own that another desk synced is adopted at launch, like a
+  memory note. Only skills marked `.aello-keep` were adopted, so the launch
+  pruned the other desk's skill from the tracked mirror instead, and the two
+  desks undid each other on every sync. The four generated skills are still
+  each env's own to write.
 - The TUI's `u` (and `aello update`) installs to the binary's path when another
   window has already replaced it. On Linux the running binary's path then reads
   `<path> (deleted)`, and the new build was written to a stray file of that

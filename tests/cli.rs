@@ -810,6 +810,28 @@ fn a_moved_project_keeps_its_memory_and_sessions() {
     assert!(out.status.success() && !String::from_utf8_lossy(&out.stderr).contains("moved here from"));
 }
 
+/// `aello restore` creates the new path's folder: it follows the move first, or the next run would find nothing to take.
+#[cfg(unix)]
+#[test]
+fn restore_after_a_move_brings_the_sessions_along() {
+    let cli = Cli::new();
+    let root = tempfile::tempdir().unwrap();
+    let (old, new) = (root.path().join("app"), root.path().join("sorted/app"));
+    std::fs::create_dir_all(&old).unwrap();
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(&old, &["add", "dev", "--model", "opus", "--role", "local"]);
+    assert!(cli.run_claude(&old, &["run", "dev", "-p", "hi"], &path, "").status.success());
+    let was = encoded(&old);
+    std::fs::write(old.join(".claude-env-dev/projects").join(&was).join("0a1b.jsonl"), "{}\n").unwrap();
+    std::fs::create_dir_all(new.parent().unwrap()).unwrap();
+    std::fs::rename(&old, &new).unwrap();
+
+    let out = cli.ok(&new, &["restore", "dev"]);
+    assert!(out.contains("moved here from"), "{out}");
+    let projects = new.join(".claude-env-dev/projects");
+    assert!(projects.join(encoded(&new)).join("0a1b.jsonl").is_file() && !projects.join(&was).exists());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_copied_project_leaves_the_first_ones_memory_under_its_own_path() {

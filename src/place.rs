@@ -216,6 +216,13 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     }
     if !fresh {
         follow_move(&env, project, &inst.name)?;
+        // No memory for this path still (a copied project, or a move that named two folders):
+        // start from the mirror's. Seeds would replace the tracked index at the end of this launch.
+        let from = mirror_dir(project, &inst.name, mirror_root).join("memory");
+        if mirrors && from.is_dir() && !memory_dir(&env, project).exists() {
+            refuse_mirror_links(project, &inst.name, mirror_root)?;
+            copy_pruning(&from, &memory_dir(&env, project))?;
+        }
     }
     std::fs::create_dir_all(&env).context("could not create env dir")?;
     std::fs::write(env.join(".aello.toml"), toml::to_string_pretty(inst)?)?;
@@ -704,8 +711,10 @@ pub fn mirror(
     let name = inst.name.as_str();
     let dest = mirror_dir(project, name, root);
     if !track {
-        if root.is_none() && !is_link(&project.join("claude-internal")) && dest.exists() {
+        // Only a mirror this env wrote is stale: a same-named one a clone carries is another desk's.
+        if root.is_none() && !is_link(&project.join("claude-internal")) && dest.exists() && env.join(MIRROR_STATE).exists() {
             std::fs::remove_dir_all(&dest).context("could not remove the stale mirror")?;
+            remove_if_present(&env.join(MIRROR_STATE))?;
             eprintln!("removed {}: a standalone blueprint keeps no mirror (git checkout restores it)", dest.display());
         }
         return Ok(());
@@ -824,8 +833,9 @@ fn save_mirror_state(env: &Path, h: &Hashes) -> Result<()> {
 /// never prunes memory. The resume note is copied once per version, so the one
 /// this env mirrored out, or already took, is not delivered again. An env with
 /// no state yet (placed by 0.2) only records it: it can't tell another desk's
-/// work from what it deleted or consumed. Skills are generated, so only
-/// `.aello-keep` ones are adopted. What happened is left in `.aello-adopted`
+/// work from what it deleted or consumed. The generated skills are this env's
+/// to write, so of those only `.aello-keep` ones are adopted; a skill of the
+/// user's own is adopted like a note. What happened is left in `.aello-adopted`
 /// for the SessionStart hook.
 fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> Result<()> {
     let src = mirror_dir(project, name, root);
@@ -843,8 +853,9 @@ fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> R
     hash_tree(&src.join("memory"), "memory", &mut files)?;
     hash_tree(&src.join("commands"), "commands", &mut files)?;
     for entry in std::fs::read_dir(src.join("skills")).into_iter().flatten().flatten() {
-        if entry.path().join(KEEP_MARKER).exists() {
-            let rel = format!("skills/{}", entry.file_name().to_string_lossy());
+        let skill = entry.file_name().to_string_lossy().into_owned();
+        if entry.path().join(KEEP_MARKER).exists() || (entry.path().is_dir() && !skills::generated(&skill)) {
+            let rel = format!("skills/{skill}");
             hash_tree(&entry.path(), &rel, &mut files)?;
         }
     }
@@ -926,7 +937,8 @@ fn restore_into_new_env(project: &Path, env: &Path, name: &str, root: Option<&st
     if src.join(PERSONA_SNAPSHOT).exists() {
         std::fs::copy(src.join(PERSONA_SNAPSHOT), env.join("CLAUDE.md"))?;
     }
-    if src.join(MIRRORED_HANDOFF).exists() {
+    // A root note already here was written after the launch that mirrored this one.
+    if src.join(MIRRORED_HANDOFF).exists() && !handoff_path(project, name).exists() {
         std::fs::copy(src.join(MIRRORED_HANDOFF), handoff_path(project, name))?;
     }
     eprintln!("Restored '{name}' from {} (no env dir here yet).", src.display());
@@ -954,6 +966,9 @@ pub fn restore(project: &Path, env: &Path, name: &str, root: Option<&str>) -> Re
         );
     }
     refuse_mirror_links(project, name, root)?;
+    if env.is_dir() {
+        follow_move(env, project, name)?;
+    }
     merge(&src.join("memory"), &memory_dir(env, project))?;
     merge(&src.join("skills"), &env.join("skills"))?;
     merge(&src.join("commands"), &env.join("commands"))?;
@@ -1624,6 +1639,73 @@ mod tests {
         assert!(!env.join("CLAUDE.md").exists());
         assert!(!memory_dir(&env, project).join("x.md").exists());
         assert!(!project.join("dev.HANDOFF.md").exists());
+        // Nor to delete: only a mirror this env wrote is a stale one.
+        assert_eq!(std::fs::read_to_string(m.join("memory/x.md")).unwrap(), "theirs");
+    }
+
+    #[test]
+    fn a_role_changed_to_standalone_drops_the_mirror_it_wrote() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert!(project.join("claude-internal/dev/memory").is_dir());
+        place(project, &inst("dev"), None, Role::Standalone, None, &[]).unwrap();
+        assert!(!project.join("claude-internal/dev").exists());
+    }
+
+    /// A project copied with its env dir has no memory under the copy's path: it starts from the
+    /// mirror's, and the seed index never replaces the tracked one.
+    #[cfg(unix)]
+    #[test]
+    fn a_copied_project_starts_from_the_mirrors_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, copy) = (dir.path().join("app"), dir.path().join("app2"));
+        std::fs::create_dir(&project).unwrap();
+        let env = place(&project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let mem = memory_dir(&env, &project);
+        std::fs::write(mem.join("fact.md"), "learned").unwrap();
+        let index = std::fs::read_to_string(mem.join("MEMORY.md")).unwrap() + "- [fact](fact.md) — the deploy fact\n";
+        std::fs::write(mem.join("MEMORY.md"), &index).unwrap();
+        place(&project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert!(std::process::Command::new("cp").arg("-r").arg(&project).arg(&copy).status().unwrap().success());
+
+        let env = place(&copy, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(memory_dir(&env, &copy).join("fact.md")).unwrap(), "learned");
+        assert_eq!(std::fs::read_to_string(memory_dir(&env, &copy).join("MEMORY.md")).unwrap(), index);
+        assert_eq!(std::fs::read_to_string(copy.join("claude-internal/dev/memory/MEMORY.md")).unwrap(), index);
+    }
+
+    /// A skill of the user's own that another desk synced is adopted like a memory note, not
+    /// pruned from the mirror because this env has never held it.
+    #[test]
+    fn a_skill_another_desk_made_is_adopted() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let theirs = project.join("claude-internal/dev/skills/deploy-check");
+        std::fs::create_dir_all(&theirs).unwrap();
+        std::fs::write(theirs.join("SKILL.md"), "their skill").unwrap();
+        // A generated skill in the mirror is never taken: this env writes its own.
+        std::fs::write(project.join("claude-internal/dev/skills/handoff/SKILL.md"), "another version's text").unwrap();
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(env.join("skills/deploy-check/SKILL.md")).unwrap(), "their skill");
+        assert!(theirs.join("SKILL.md").is_file());
+        assert_ne!(std::fs::read_to_string(env.join("skills/handoff/SKILL.md")).unwrap(), "another version's text");
+    }
+
+    /// /handoff writes the root note after the last launch mirrored it: the root one is the newer.
+    #[test]
+    fn a_recreated_env_keeps_the_root_resume_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        std::fs::write(project.join("dev.HANDOFF.md"), "old").unwrap();
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(project.join("claude-internal/dev/handoff.md")).unwrap(), "old");
+        std::fs::write(project.join("dev.HANDOFF.md"), "newest").unwrap();
+        std::fs::remove_dir_all(&env).unwrap();
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(project.join("dev.HANDOFF.md")).unwrap(), "newest");
     }
 
     #[test]

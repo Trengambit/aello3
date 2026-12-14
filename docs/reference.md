@@ -253,9 +253,12 @@ persona kind). A launch writes `blueprint.toml` only when it is missing;
 reaches the mirror at the next `/sync`. A launch that finds this desk's own
 unconsumed `<name>.HANDOFF.md` keeps it over a different pulled resume note
 and lists the pulled one as kept. A standalone blueprint keeps no mirror and
-never seeds from or adopts one; one left by an earlier git role is removed,
-with `removed <dir>: a standalone blueprint keeps no mirror (git checkout
-restores it)`. aello never writes or prunes through a symlink here.
+never seeds from or adopts one; one this env wrote under an earlier git role
+is removed, with `removed <dir>: a standalone blueprint keeps no mirror (git
+checkout restores it)`, and a same-named mirror a clone carries, which is
+another desk's, is left alone. Of the skills, a launch adopts from the mirror
+the ones of your own (any folder that is not one of the four generated
+skills) and generated ones marked `.aello-keep`. aello never writes or prunes through a symlink here.
 
 Scaffold, written only when absent. Every role: `.gitignore` lines
 `.claude-env-*`, `*.HANDOFF.md`, `*.NOTE.md`. Maintainer, contributor and

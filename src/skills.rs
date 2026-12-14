@@ -19,6 +19,11 @@ use crate::config::Role;
 const RETIRED: &[&str] = &["twosentences"];
 
 /// (skill dir, content) — None means "should not exist" (removed unless kept).
+/// A skill aello writes itself, now or in an earlier version.
+pub fn generated(skill: &str) -> bool {
+    matches!(skill, "sync" | "handoff" | "note" | "note-read") || RETIRED.contains(&skill)
+}
+
 pub fn render(name: &str, role: Role, mirror_root: Option<&str>, machine: Option<&str>, routes: &[&str]) -> Vec<(&'static str, Option<String>)> {
     let mut out = vec![
         ("sync", role.git().then(|| banner("sync", sync(name, role, mirror_root)))),

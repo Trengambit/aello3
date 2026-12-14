@@ -4,6 +4,8 @@ Every env is seeded with four skills, three for a standalone blueprint, which
 has no `/sync`. `aello run` regenerates them each time.
 To keep your own version of one, put an empty `.aello-keep` file beside its
 `SKILL.md`. An `.aello-nomirror` file keeps a skill dir out of the tracked mirror.
+A skill of your own, in a folder of its own under the env's `skills/`, is
+mirrored and reaches your other desks at their next launch, like a memory note.
 
 | skill | who runs it | what it does |
 |---|---|---|
