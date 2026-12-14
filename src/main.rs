@@ -616,9 +616,14 @@ fn config_cmd(key: Option<&str>, value: Option<&str>, unset: bool) -> Result<()>
         }
         return Ok(());
     }
-    config::save(&config::set_key(&cfg, key, value)?)?;
+    let cfg = config::set_key(&cfg, key, value)?;
+    config::save(&cfg)?;
     match value {
-        Some(v) => println!("{key} = {v} (applies on each env's next launch)"),
+        Some(v) => {
+            // What was stored, which for a path is not always what was typed.
+            let stored = config::lookup(&config::shown(&cfg)?, key).and_then(|s| s.as_str().map(str::to_string));
+            println!("{key} = {} (applies on each env's next launch)", stored.as_deref().unwrap_or(v))
+        }
         None => println!("{key} removed"),
     }
     Ok(())

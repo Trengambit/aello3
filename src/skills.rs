@@ -18,15 +18,16 @@ use crate::config::Role;
 /// Skills earlier versions seeded; removed unless kept.
 const RETIRED: &[&str] = &["twosentences"];
 
-/// (skill dir, content) — None means "should not exist" (removed unless kept).
 /// A skill aello writes itself, now or in an earlier version.
 pub fn generated(skill: &str) -> bool {
     matches!(skill, "sync" | "handoff" | "note" | "note-read") || RETIRED.contains(&skill)
 }
 
-pub fn render(name: &str, role: Role, mirror_root: Option<&str>, machine: Option<&str>, routes: &[&str]) -> Vec<(&'static str, Option<String>)> {
+/// (skill dir, content) — None means "should not exist" (removed unless kept).
+/// `mirrors` is false where the blueprint's outside mirror is another project's.
+pub fn render(name: &str, role: Role, mirror_root: Option<&str>, machine: Option<&str>, routes: &[&str], mirrors: bool) -> Vec<(&'static str, Option<String>)> {
     let mut out = vec![
-        ("sync", role.git().then(|| banner("sync", sync(name, role, mirror_root)))),
+        ("sync", role.git().then(|| banner("sync", sync(name, role, mirror_root, mirrors)))),
         ("handoff", Some(banner("handoff", handoff(name)))),
         ("note", Some(note(name, machine, routes))),
         ("note-read", Some(note_read(name))),
@@ -55,7 +56,7 @@ fn frontmatter(skill: &str, description: &str, user_only: bool, opus: bool, tool
     format!("---\nname: {skill}\ndescription: {description}\n{invocation}{model}allowed-tools: {tools}\n---\n\n")
 }
 
-fn sync(name: &str, role: Role, mirror_root: Option<&str>) -> String {
+fn sync(name: &str, role: Role, mirror_root: Option<&str>, mirrors: bool) -> String {
     let docs = if role.owns_docs() {
         "- `CLAUDE.md` (project root): instructions and facts for working in this codebase.\n\
          - `README.md`: what it is and why, install, a first walkthrough, every feature in a sentence.\n\
@@ -94,6 +95,15 @@ that the maintainer env needs to run /sync (or its `## Deploy` steps) for the pu
              step (`git -C {root} add {name}`, commit `memory: <what changed>`, `pull --rebase`, push). \
              Never stage `claude-internal/` in this repo; if `{root}` is missing or not a git repo, stop and say so"
         ),
+    };
+    let mirror = if mirrors {
+        format!("Run `aello mirror`. It copies this env's skills, commands, memory, persona and resume note into {mirror}.")
+    } else {
+        format!(
+            "Skip it: `{}/{name}/` is the mirror of another project that runs `{name}`, and this one keeps none. \
+             `aello mirror` here names that project. Never copy into that folder or commit in it from here.",
+            mirror_root.unwrap_or_default()
+        )
     };
     let stage_mirror = if mirror_root.is_none() {
         format!(", `claude-internal/{name}/` (unless `git check-ignore -q claude-internal/{name}` succeeds: then the mirror stays on disk only)")
@@ -214,8 +224,7 @@ project's root path (never build the encoded path by hand); several candidates: 
 3. **Docs.** For each that exists, check it against the code and this session's changes:
 {docs}
 
-4. **Mirror.** Run `aello mirror`. It copies this env's skills, commands, memory, persona and resume note \
-into {mirror}.
+4. **Mirror.** {mirror}
 
 5. **Sensitive-content check** {check_scope} \
 Not allowed: keys, tokens, passwords, `.env` contents, logins, account names, email addresses, \
@@ -371,7 +380,7 @@ mod tests {
     use super::*;
 
     fn get(name: &str, role: Role, skill: &str) -> Option<String> {
-        render(name, role, None, None, &[]).into_iter().find(|(s, _)| *s == skill).unwrap().1
+        render(name, role, None, None, &[], true).into_iter().find(|(s, _)| *s == skill).unwrap().1
     }
 
     #[test]
@@ -394,7 +403,7 @@ mod tests {
 
     #[test]
     fn note_lists_the_routed_machines() {
-        let note = |m, r: &[&str]| render("dev", Role::Standalone, None, m, r).into_iter().find(|(s, _)| *s == "note").unwrap().1.unwrap();
+        let note = |m, r: &[&str]| render("dev", Role::Standalone, None, m, r, true).into_iter().find(|(s, _)| *s == "note").unwrap().1.unwrap();
         let n = note(Some("vps"), &["laptop-main", "nas"]);
         assert!(n.contains("Machines with a route from here: laptop-main, nas.") && n.contains("`dev@<this machine>`"), "{n}");
         assert!(note(Some("vps"), &[]).contains("`aello config machines.<name>.note \"<command using {env} and {from}>\"`"));
@@ -409,13 +418,13 @@ mod tests {
 
     #[test]
     fn external_mirror_is_never_staged_here() {
-        let s = render("TD", Role::Maintainer, Some("~/priv"), None, &[]).remove(0).1.unwrap();
+        let s = render("TD", Role::Maintainer, Some("~/priv"), None, &[], true).remove(0).1.unwrap();
         assert!(s.contains("`~/priv/TD/`") && s.contains("Never stage `claude-internal/`"));
     }
 
     #[test]
     fn only_sync_and_handoff_are_user_only() {
-        for (skill, body) in render("dev", Role::Maintainer, None, None, &[]) {
+        for (skill, body) in render("dev", Role::Maintainer, None, None, &[], true) {
             let Some(body) = body else { continue };
             assert!(body.starts_with(&format!("---\nname: {skill}\n")));
             let user_only = skill == "sync" || skill == "handoff";

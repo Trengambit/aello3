@@ -250,7 +250,9 @@ Project root: `<name>.HANDOFF.md` (resume note, consumed at the next fresh
 start) and `<name>.NOTE.md` (inbox), both gitignored.
 
 Mirror `claude-internal/<name>/`, tracked, or `<mirror_root>/<name>/`:
-`skills/` (pruning copy), `memory/` and `commands/` (unions),
+`skills/` (aello's four as this desk writes them; your own a union across
+desks, so deleting one takes deleting it on every desk; a linked folder there
+is never taken), `memory/` and `commands/` (unions),
 `persona.CLAUDE.md`, `handoff.md`, `blueprint.toml` (model, effort, role,
 persona kind). A launch writes `blueprint.toml` only when it is missing;
 `/sync` (`aello mirror`) always writes this desk's, so an `aello edit`

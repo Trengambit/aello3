@@ -96,13 +96,14 @@ pub fn archive(name: &str, project: Option<PathBuf>, yes: bool) -> Result<()> {
     let mut repo = "-".to_string();
     if let Some(p) = &project {
         let env = place::env_dir(p, &bp.name);
+        // Asked while the env is still here: a mirror another project owns is not this env's to keep a copy of.
+        let owned_elsewhere = place::mirror_owner_elsewhere(p, &bp.name, bp.mirror_root.as_deref()).is_some();
         if env.exists() {
             config::move_tree(&env, &dest.join("env")).with_context(|| format!("could not move {}", env.display()))?;
             println!("Moved {} to env/", env.display());
         }
         let mirror = place::mirror_dir(p, &bp.name, bp.mirror_root.as_deref());
-        // A mirror another project owns is not this env's to keep a copy of.
-        if mirror.exists() && place::mirror_owner_elsewhere(p, &bp.name, bp.mirror_root.as_deref()).is_none() {
+        if mirror.exists() && !owned_elsewhere {
             place::merge(&mirror, &dest.join("mirror"))?;
             println!(
                 "Copied the mirror; {} is left where git tracks it — `git rm -r` it, or `aello pull` recreates the blueprint.",

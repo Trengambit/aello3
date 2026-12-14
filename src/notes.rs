@@ -72,6 +72,17 @@ pub fn first_placement(name: &str) -> Option<PathBuf> {
     load_registry().remove(name).unwrap_or_default().into_iter().find(|p| env_dir(p, name).is_dir())
 }
 
+/// A moved project keeps its place in the order, so it still comes first where it did.
+pub fn moved_placement(name: &str, from: &Path, to: &Path) {
+    let mut reg = load_registry();
+    let Some(paths) = reg.get_mut(name) else { return };
+    paths.retain(|p| p != to);
+    for p in paths.iter_mut().filter(|p| *p == from) {
+        *p = to.to_path_buf();
+    }
+    save_registry(&reg);
+}
+
 /// `aello edit --rename`: the registry follows the blueprint's new name.
 pub fn rename_placements(old: &str, new: &str) {
     let mut reg = load_registry();
@@ -259,6 +270,11 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
         delivered.push(name.to_string());
     }
 
+    // What arrived stays arrived: a retry that names it again delivers it twice.
+    let sent = |delivered: &[String]| match delivered {
+        [] => String::new(),
+        d => format!("; already delivered to {}: send again without them", d.join(", ")),
+    };
     for (env, machine, route) in remote {
         let from = if signed { from.clone() } else { format!("{from}@{}", cfg.machine.as_deref().unwrap_or_default()) };
         let argv = route_argv(&route, &env, &from);
@@ -266,18 +282,17 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
             .args(&argv[1..])
             .stdin(std::process::Stdio::piped())
             .spawn()
-            .with_context(|| format!("could not run the route to {machine}: {}", argv.join(" ")))?;
+            .map_err(|e| anyhow::anyhow!("could not run the route to {machine}: {}: {e}{}", argv.join(" "), sent(&delivered)))?;
         // A route that exits before reading breaks the pipe; its exit status is the error worth reporting.
         let wrote = child.stdin.take().expect("piped").write_all(format!("{body}\n").as_bytes());
         let status = child.wait()?;
         if !status.success() {
-            // What arrived stays arrived: a retry that names it again delivers it twice.
-            let sent = if delivered.is_empty() { String::new() } else { format!("; already delivered to {}: send again without them", delivered.join(", ")) };
-            bail!("{env}@{machine}: the route `{}` failed ({status}){sent}", argv.join(" "));
+            bail!("{env}@{machine}: the route `{}` failed ({status}){}", argv.join(" "), sent(&delivered));
         }
         // Not `.context()`: main would still find the BrokenPipe in it and exit 0.
-        wrote.map_err(|e| anyhow::anyhow!("{env}@{machine}: the route `{}` exited without reading the note ({e})", argv.join(" ")))?;
+        wrote.map_err(|e| anyhow::anyhow!("{env}@{machine}: the route `{}` exited without reading the note ({e}){}", argv.join(" "), sent(&delivered)))?;
         println!("{env}@{machine}: accepted by `{}`", argv.join(" "));
+        delivered.push(format!("{env}@{machine}"));
     }
     Ok(())
 }

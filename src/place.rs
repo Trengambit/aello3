@@ -112,7 +112,7 @@ pub fn mirror_owner_elsewhere(project: &Path, name: &str, root: Option<&str>) ->
 pub fn no_mirror_here(name: &str, root: &str, owner: &Path) -> String {
     format!(
         "'{name}' keeps no mirror here: {} holds one project's env, and that is {}. \
-         Give this project a blueprint of its own (aello add <other name>), which mirrors to its own folder there.",
+         Give this project a blueprint of its own: aello add <other name>, then aello edit <other name> --mirror-dir {root}",
         mirror_dir(owner, name, Some(root)).display(),
         owner.display()
     )
@@ -167,6 +167,7 @@ fn follow_move(env: &Path, project: &Path, name: &str) -> Result<()> {
         [(enc, was)] => {
             std::fs::rename(projects.join(enc), &here)
                 .with_context(|| format!("could not rename {} to {}", projects.join(enc).display(), here.display()))?;
+            crate::notes::moved_placement(name, was, project);
             eprintln!("'{name}' moved here from {}: its memory and sessions came along.", was.display());
         }
         many => {
@@ -204,6 +205,9 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     // A mirror with no env dir beside it is a fresh clone: seed from it first.
     // A standalone blueprint keeps no mirror, so a same-named one is not its to take.
     let fresh = !env.exists();
+    if !fresh {
+        follow_move(&env, project, &inst.name)?;
+    }
     let mirrors = match mirror_owner_elsewhere(project, &inst.name, mirror_root) {
         Some(owner) if role.git() => {
             eprintln!("note: {}", no_mirror_here(&inst.name, mirror_root.unwrap_or_default(), &owner));
@@ -215,7 +219,6 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
         restore_into_new_env(project, &env, &inst.name, mirror_root)?;
     }
     if !fresh {
-        follow_move(&env, project, &inst.name)?;
         // No memory for this path still (a copied project, or a move that named two folders):
         // start from the mirror's. Seeds would replace the tracked index at the end of this launch.
         let from = mirror_dir(project, &inst.name, mirror_root).join("memory");
@@ -252,7 +255,7 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     }
     let _ = std::fs::remove_dir_all(hooks.join("__pycache__"));
 
-    for (skill, body) in skills::render(&inst.name, role, mirror_root, machine, routes) {
+    for (skill, body) in skills::render(&inst.name, role, mirror_root, machine, routes, mirrors) {
         let dir = env.join("skills").join(skill);
         if dir.join(KEEP_MARKER).exists() {
             continue;
@@ -863,7 +866,9 @@ fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>) -> R
     hash_tree(&src.join("commands"), "commands", &mut files)?;
     for entry in std::fs::read_dir(src.join("skills")).into_iter().flatten().flatten() {
         let skill = entry.file_name().to_string_lossy().into_owned();
-        if entry.path().join(KEEP_MARKER).exists() || (entry.path().is_dir() && !skills::generated(&skill)) {
+        // A real folder only: a link would be read through, and its target's files taken as a skill.
+        let real = entry.file_type().is_ok_and(|t| t.is_dir());
+        if real && (entry.path().join(KEEP_MARKER).exists() || !skills::generated(&skill)) {
             let rel = format!("skills/{skill}");
             hash_tree(&entry.path(), &rel, &mut files)?;
         }
@@ -1711,6 +1716,23 @@ mod tests {
         assert_eq!(std::fs::read_to_string(env.join("skills/deploy-check/SKILL.md")).unwrap(), "their skill");
         assert!(theirs.join("SKILL.md").is_file());
         assert_ne!(std::fs::read_to_string(env.join("skills/handoff/SKILL.md")).unwrap(), "another version's text");
+    }
+
+    /// A pulled commit can add a link under skills/: what it points at is not a skill to take.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_skill_folder_in_the_mirror_is_not_adopted() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let env = place(&project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(outside.join("credentials"), "private").unwrap();
+        std::fs::write(outside.join(KEEP_MARKER), "").unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("claude-internal/dev/skills/linked")).unwrap();
+        let _ = place(&project, &inst("dev"), None, Role::Local, None, &[]);
+        assert!(!env.join("skills/linked").exists());
     }
 
     /// /handoff writes the root note after the last launch mirrored it: the root one is the newer.

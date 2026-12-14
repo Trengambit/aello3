@@ -36,10 +36,10 @@
   its other projects (`Left <dir> (delete it by hand)`), as `aello remove`
   does. It dropped the blueprint and its registry entry without a word about
   them.
-- `aello note` to several targets says what already arrived when a route fails:
-  local inboxes are written first, so sending the same command again delivered
-  those notes twice. The error now ends with `already delivered to <names>:
-  send again without them`.
+- `aello note` to several targets says what already arrived when a route fails
+  or cannot be started: local inboxes are written first and routes go one by
+  one, so sending the same command again delivered those notes twice. The
+  error now ends with `already delivered to <names>: send again without them`.
 - The guard also stops the other everyday spellings of two things it already
   refused: deleting an env dir with `rm -R`, `rm -Rf`, `rm -f -r` or `rm
   --recursive`, and staging everything with `-A` or `-u` inside a flag cluster.
@@ -61,7 +61,8 @@
   memory note. Only skills marked `.aello-keep` were adopted, so the launch
   pruned the other desk's skill from the tracked mirror instead, and the two
   desks undid each other on every sync. The four generated skills are still
-  each env's own to write.
+  each env's own to write. Your own skills are now a union across desks, so
+  deleting one takes deleting it on every desk.
 - The TUI's `u` (and `aello update`) installs to the binary's path when another
   window has already replaced it. On Linux the running binary's path then reads
   `<path> (deleted)`, and the new build was written to a stray file of that
@@ -111,8 +112,10 @@
   mirror is one folder, `<dir>/<name>/`, so the second project was seeded with
   the first one's memory and resume note, and each later launch traded notes
   between the two as if another desk had synced. The mirror is now the first
-  project's: any other project runs without one and says so, and `/sync` and
-  `aello restore` refuse there. Give each project a blueprint of its own.
+  project's, and stays its own when that project moves: any other project
+  runs without one and says so, its `/sync` skips the mirror step, and `aello
+  mirror` and `aello restore` refuse there. Give each project a blueprint of
+  its own.
 
 ## [0.3.38] — 2026-12-12
 

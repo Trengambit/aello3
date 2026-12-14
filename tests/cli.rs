@@ -491,6 +491,13 @@ fn note_names_what_was_delivered_before_a_route_failed() {
     cli.ok(cwd.path(), &["config", "machines.there.note", "false"]);
     let (ok, out) = cli.run_with_stdin(cwd.path(), &["note", "dev", "far@there"], "hello");
     assert!(!ok && out.contains("far@there: the route `false` failed") && out.contains("already delivered to dev"), "{out}");
+    // A routed note that went is named too, and so is everything when a route cannot start.
+    cli.ok(cwd.path(), &["config", "machines.near.note", "cat"]);
+    let (ok, out) = cli.run_with_stdin(cwd.path(), &["note", "dev", "x@near", "far@there"], "hello");
+    assert!(!ok && out.contains("already delivered to dev, x@near: send again without them"), "{out}");
+    cli.ok(cwd.path(), &["config", "machines.gone.note", "no-such-route-program"]);
+    let (ok, out) = cli.run_with_stdin(cwd.path(), &["note", "dev", "y@gone"], "hello");
+    assert!(!ok && out.contains("could not run the route to gone") && out.contains("already delivered to dev"), "{out}");
 }
 
 /// clap hands `--resume` the next word: a blueprint's name there is the name, not a session id.
@@ -930,12 +937,33 @@ fn an_external_mirror_is_the_first_projects_only() {
     assert!(cli.run_claude(b.path(), &["run", "dev", "-p", "hi"], &path, "").status.success());
     assert!(!root.path().join("dev/memory/b.md").exists());
     let no = cli.err(b.path(), &["restore", "dev"]);
-    assert!(no.contains("keeps no mirror here"), "{no}");
+    assert!(no.contains("keeps no mirror here") && no.contains("then aello edit <other name> --mirror-dir"), "{no}");
+    // Nor does its /sync send the agent there.
+    let sync = |p: &Path| std::fs::read_to_string(p.join(".claude-env-dev/skills/sync/SKILL.md")).unwrap();
+    assert!(sync(b.path()).contains("4. **Mirror.** Skip it") && sync(a.path()).contains("4. **Mirror.** Run `aello mirror`"));
 
     let out = cli.run_claude(a.path(), &["run", "dev", "-p", "hi"], &path, "");
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success() && !err.contains("Taken from") && !err.contains("keeps no mirror"), "{err}");
     assert!(!memory(a.path()).join("b.md").exists());
+
+    // The first project moves: it is still the first, and the second still is not.
+    let moved = a.path().join("moved");
+    let keep: Vec<_> = std::fs::read_dir(a.path()).unwrap().flatten().map(|e| e.path()).collect();
+    std::fs::create_dir(&moved).unwrap();
+    for p in keep {
+        std::fs::rename(&p, moved.join(p.file_name().unwrap())).unwrap();
+    }
+    let out = cli.run_claude(&moved, &["run", "dev", "-p", "hi"], &path, "");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && err.contains("moved here from") && !err.contains("keeps no mirror"), "{err}");
+    let out = cli.run_claude(b.path(), &["run", "dev", "-p", "hi"], &path, "");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("keeps no mirror here"));
+    assert!(!root.path().join("dev/memory/b.md").exists());
+
+    // Archiving the owner keeps a copy of its mirror; the owner is asked before its env leaves.
+    let archived = cli.ok(&moved, &["archive", "dev", "--yes", "--project", moved.to_str().unwrap()]);
+    assert!(archived.contains("Copied the mirror") && cli.config.path().join("archive/dev/mirror/memory/a.md").is_file(), "{archived}");
 }
 
 #[cfg(unix)]
@@ -1344,8 +1372,9 @@ fn config_shows_and_sets_keys_but_never_the_token() {
     assert!(cli.err(cwd.path(), &["config", "plan", "gold"]).contains("`plan`"));
     assert!(cli.err(cwd.path(), &["config", "blueprints.model", "x"]).contains("aello edit"));
     // A relative archive path would be read against each session's cwd: it is stored absolute.
-    cli.ok(cwd.path(), &["config", "contextdb", "rel-db"]);
+    let said = cli.ok(cwd.path(), &["config", "contextdb", "rel-db"]);
     let stored = cli.ok(cwd.path(), &["config", "contextdb"]);
+    assert!(said.starts_with(&format!("contextdb = {} ", stored.trim())), "{said}");
     assert!(Path::new(stored.trim()).is_absolute() && stored.trim().ends_with("rel-db"), "{stored}");
     assert!(cli.err(cwd.path(), &["config", "contextdb", ""]).contains("--unset contextdb"));
     // One word must not drop every blueprint: `aello remove` asks before it drops one.

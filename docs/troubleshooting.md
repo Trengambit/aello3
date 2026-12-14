@@ -220,13 +220,16 @@ personas are not for a public repo. Send the mirror to a private checkout with
 
 **"'<name>' keeps no mirror here".** The blueprint has a `--mirror-dir`, and
 its one folder there, `<dir>/<name>/`, already holds another project's env:
-the first project the blueprint ran in on this machine. Two projects in one
+the first project the blueprint ran in on this machine (a project that moves
+keeps its place). Two projects in one
 folder would trade memory and resume notes as if another desk had synced, so
-here nothing is taken from it or written to it, and `/sync` and `aello
-restore` stop with the same words. Add a blueprint of its own for this project
+here nothing is taken from it or written to it, `/sync` skips its mirror step,
+and `aello mirror` and `aello restore` stop with the same words. Add a blueprint of its own for this project
 (`aello add <other name> ...`, then `aello edit <other name> --mirror-dir
 <dir>`). If the first project is gone for good, delete its env dir and this
-one becomes the owner.
+one becomes the owner. The same happens while the first project's env dir is
+missing, deleted to be recreated or on a drive that is not mounted: run the
+first project again before this one, or the two mix.
 
 **The pre-commit hook blocked a commit.** It found a provider key or token
 (AWS, GitHub, Google, Stripe, Slack, Anthropic, OpenRouter or OpenAI form), a
