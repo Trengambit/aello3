@@ -170,8 +170,9 @@ a desk that works on without it ends in a conflict on the mirror's
 changed since this desk last synced: new memory notes and skills of your own,
 notes changed there while this copy stayed as last synced, and the resume
 note once: the note this desk wrote goes when the other desk consumed it, and
-the other desk's own takes its place. `/sync` takes the same way before it
-writes, so a pull in an open session is not written over. A note changed on
+the other desk's own takes its place. That is read from the mirror's git
+history, so switching branches never costs the note here. `/sync` takes the
+same way before it writes, so a pull in an open session is not written over. A note changed on
 both desks is kept and named, and the session is told what arrived. Memory
 and your own skills are a union: a note deleted on one desk comes back from a
 desk that still has it, so delete it on each. `aello restore coder` takes
@@ -225,7 +226,8 @@ under `## from <env>@<machine>`, which is also where the answer goes.
   older than 90 days, after showing how much that is.
 - **Change a blueprint**: `aello edit reviewer --role maintainer --effort max`.
   It applies on the next run. `--rename` moves the env dir, mirror and notes in
-  every project the blueprint was run in on this machine. On another desk,
+  every project on this machine that holds its env dir, and names any it could
+  not reach. On another desk,
   `git pull`, then the same `aello edit <old> --rename <new>`.
 - **Keep your own skill edit**: put an empty `.aello-keep` beside its
   `SKILL.md`; aello then leaves that skill alone.

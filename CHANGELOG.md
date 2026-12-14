@@ -2,6 +2,59 @@
 
 ## [Unreleased]
 
+- A resume note is no longer replaced or removed after a branch switch. 0.3.40
+  read every change in the mirror as another desk's: switching to a branch
+  whose mirror held an older note delivered that one in place of the note
+  here, a branch with none deleted it as "consumed", and so did discarding an
+  uncommitted mirror change. Now the mirror's git history, on the branch
+  checked out, must have held this desk's note and moved on; otherwise the
+  note here is kept, mirrored and named.
+- `aello unarchive` into another project no longer hands it the memory and
+  sessions of the project the env left. 0.3.40 did whenever that project held
+  no env dir, which is always so after an archive. They follow only when the
+  folder it left is gone, at unarchive time, and the old path is not recorded
+  as a place the env runs in. The archived mirror copy is dropped when the
+  mirror is already there (an outside one, or one a moved project took
+  along), so nothing is left behind to refuse the next `aello archive`.
+- Git hooks v7, replacing aello's own older copies on the next run:
+  - pre-push catches a private IP after an `@` again (`ssh ubuntu@...`, a
+    database URL) and an address at a numeric host. v6 took them for package
+    versions. An image name or a package file is now the whole match, ending
+    in a file type.
+  - pre-push passes the numbered and dashed generic names again
+    (`/home/user1`, `/home/user-name`) and the Windows runner's account. v6
+    blocked them.
+  - the private-key-in-JSON check, in both hooks, needs a full line of key
+    material: a placeholder or a shortened example in a doc passes, which v6
+    blocked at commit. A key from a CRLF file, or escaped twice inside another
+    JSON string, is caught.
+- A headless run leaves the launch's report of what came from the mirror for
+  the next interactive start, as it leaves the resume note. It consumed the
+  report and told the one-shot session a note was delivered to it.
+  `aello run <name> -- -p ...`, claude's own flag, counts as headless too.
+- `aello edit --rename` no longer names the projects it just renamed as ones
+  it "could not reach". It again refuses a name whose outside mirror belongs
+  to another blueprint when this one never ran on this machine.
+- A launch with no record of its last sync names a differing resume note too.
+  A report that took nothing no longer opens with "Taken from".
+- The guard judges a Write or Edit path after `..` is resolved:
+  `skills/mine/../../settings.json` is settings.json. aello's four skills are
+  refused in any case, and a file directly in `skills/`.
+- The seeded `ci.yml` finds another manager's lockfile at the repo root too (a
+  workspace), and a skipped Node project no longer ends with "no Python, Node
+  or Rust manifest found". The notice says the run tests nothing of it.
+- The Python warning names the version it found, says that none of the hooks
+  run before 3.6, and reads past a line a wrapper prints first. Such a
+  wrapper was reported as "older than 3.9".
+- The TUI's add and edit form is as tall as its wrapped text: a long persona
+  path no longer pushes the error off the bottom.
+- `aello config <unknown key> ""` says there is no such key.
+  `aello config --unset machines.<m>.note` says the machine was removed.
+- `aello restore` in a moved project prints the "several earlier places" note
+  once. The note about a `placements.json` that cannot be read says what that
+  turns off.
+- README: the status of the release, and where bugs go.
+
 ## [0.3.40] — 2026-12-14
 
 - `/sync` takes what a pull brought before it writes. In a session left open,

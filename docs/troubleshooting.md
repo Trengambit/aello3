@@ -203,6 +203,13 @@ claude-internal/<name>/persona.CLAUDE.md` takes the mirror's.
 **A memory note was kept and named at launch instead of taken.** Both desks
 changed it since the last sync. Merge by hand, then `/sync`.
 
+**"Kept <name>.HANDOFF.md here and mirrored it".** The mirror holds another
+resume note, and its git history, on the branch checked out, never held the
+one here: a branch was switched, a mirror change was discarded, or the note
+was never committed. Another desk's note replaces the one here only when that
+history shows it did. Nothing to do: the note here loads at the next fresh
+start.
+
 **A launch took nothing from the mirror and listed its notes as "not in
 this env".** The env has no hash record (`.aello-mirrored.json`): an older
 aello made it, or the file was removed. Without it launch can't tell another
@@ -274,7 +281,8 @@ true` to its minor and patch rule to get it.
 seeded `ci.yml` installs from the lock on purpose. Commit one. Its Node steps
 are npm's: a project with a `pnpm-lock.yaml`, `yarn.lock` or bun lockfile and
 no `package-lock.json` is skipped with a notice, and a `ci.yml` seeded before
-0.3.40 fails there instead. Add that project's own install, test and audit
+0.3.40 fails there instead. A skipped project's run passes with nothing of
+the Node project tested. Add that project's own install, test and audit
 steps to the file.
 
 **CI fails with "no tests collected".** The seeded `ci.yml` runs pytest in
@@ -284,7 +292,7 @@ test, or delete the workflow if the repo does not want CI.
 **`.githooks/pre-commit` or `pre-push` changed after `aello run`.** aello
 replaces its own copy when the header's `aello-pre-commit v<N>` or
 `aello-pre-push v<N>` is older than the one it ships (now
-`aello-pre-commit v6` and `aello-pre-push v6`), and makes its copy executable
+`aello-pre-commit v7` and `aello-pre-push v7`), and makes its copy executable
 when it is not, as after a commit from Windows. To keep your edits, delete
 that header line; aello then never replaces the file.
 

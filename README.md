@@ -8,6 +8,10 @@ a Claude Code config dir of its own, and launches Claude in it. Several agents
 can work in the same repo without sharing config, and each one's commits are
 authored as the blueprint.
 
+Status: an early release (0.3). Every push is tested on Linux and Windows;
+the macOS binaries are built and not yet run by anyone. Bugs and feedback:
+https://github.com/Trengambit/aello3/issues
+
 ## Requirements
 
 - Claude Code (`claude`), logged in with a Claude plan (Pro, Max, Ultra, Team
