@@ -17,7 +17,7 @@ aello edit <name> [--rename N] [--model M] [--claude-md P] [--role R] [--effort 
 aello remove <name> [--yes] [--purge]
 aello archive [name] [--project DIR] [--yes]
 aello unarchive <name> [--project DIR]
-aello run [name] [--resume [id]] [-p prompt] [-- claude args]
+aello run [name] [--resume [id]] [-p|--prompt prompt] [-- claude args]
 aello pull [--project DIR]
 aello restore <name> [--project DIR]
 aello persona <name> [--from FILE] [--project DIR]
