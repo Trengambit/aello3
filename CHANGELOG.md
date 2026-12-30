@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.45] — 2026-12-30
+
 - Docs: corrected what aello's own CI runs. `ci.yml` runs `cargo test` on Linux
   and Windows plus `cargo clippy --all-targets -- -D warnings` and `cargo
   audit` on Linux; the release workflow's gate runs only `cargo test`. README,
