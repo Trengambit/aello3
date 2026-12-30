@@ -118,7 +118,9 @@ fn list_columns_line_up_for_a_full_model_id() {
 #[test]
 fn output_to_a_closed_pipe_exits_quietly() {
     let cli = Cli::new();
-    for args in ["docs reference", "list"] {
+    // One archived env, so the archive listing writes a real row and its trailer.
+    std::fs::create_dir_all(cli.config.path().join("archive/aello-envs/demo")).unwrap();
+    for args in ["docs reference", "list", "archive"] {
         let out = Command::new("sh")
             .arg("-c")
             .arg(format!("(sleep 0.3; \"$0\" {args}; echo $? >&2) | true"))
@@ -407,6 +409,56 @@ fn parallel_runs_keep_the_registry() {
     for i in 0..30 {
         assert!(reg.get(format!("old{i}")).is_some(), "old{i} lost: {reg}");
     }
+    // Every run's project is recorded: the atomic rename alone does not keep a concurrent
+    // read-modify-write whole; the registry lock does.
+    let placed: Vec<String> =
+        reg["demo"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    for i in 0..8 {
+        let want = spelled(&cwd.path().join(format!("p{i}"))).display().to_string();
+        assert!(placed.contains(&want), "p{i} lost: {reg}");
+    }
+}
+
+/// The same lock, cross-platform: parallel `pull`s (no stub claude needed) keep every placement.
+#[test]
+fn parallel_pulls_keep_the_registry() {
+    let cli = Cli::new();
+    let root = tempfile::tempdir().unwrap();
+    cli.ok(root.path(), &["add", "demo", "--model", "opus"]);
+    let mut dirs = vec![];
+    for i in 0..8 {
+        let p = root.path().join(format!("p{i}"));
+        std::fs::create_dir_all(p.join("claude-internal/demo")).unwrap();
+        std::fs::write(p.join("claude-internal/demo/blueprint.toml"), "model = \"opus\"\n").unwrap();
+        dirs.push(p);
+    }
+    let runs: Vec<_> = dirs
+        .iter()
+        .map(|p| {
+            Command::new(env!("CARGO_BIN_EXE_aello"))
+                .args(["pull"])
+                .current_dir(p)
+                .env("AELLO_CONFIG_DIR", cli.config.path())
+                .env("HOME", cli.config.path())
+                .env_remove("CLAUDE_CONFIG_DIR")
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut r in runs {
+        assert!(r.wait().unwrap().success());
+    }
+    let reg: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(cli.config.path().join("placements.json")).unwrap()).unwrap();
+    let placed: Vec<String> =
+        reg["demo"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    for p in &dirs {
+        let want = spelled(p).display().to_string();
+        assert!(placed.contains(&want), "{} lost: {reg}", p.display());
+    }
 }
 
 #[test]
@@ -500,6 +552,27 @@ fn note_names_what_was_delivered_before_a_route_failed() {
     assert!(!ok && out.contains("could not run the route to gone") && out.contains("already delivered to dev"), "{out}");
 }
 
+/// A local target that fails after another was written names what already arrived, as a route does.
+#[test]
+fn note_names_what_a_failed_local_target_left_delivered() {
+    let cli = Cli::new();
+    let (cwd, a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::create_dir(a.path().join(".claude-env-dev")).unwrap();
+    std::fs::create_dir(b.path().join(".claude-env-ops")).unwrap();
+    // Opening a directory with append fails, after `dev` has already been appended.
+    std::fs::create_dir(b.path().join("ops.NOTE.md")).unwrap();
+    std::fs::write(
+        cli.config.path().join("placements.json"),
+        serde_json::json!({ "dev": [a.path()], "ops": [b.path()] }).to_string(),
+    )
+    .unwrap();
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    cli.ok(cwd.path(), &["add", "ops", "--model", "opus"]);
+    let (ok, out) = cli.run_with_stdin(cwd.path(), &["note", "dev", "ops"], "hello");
+    assert!(!ok && out.contains("could not open") && out.contains("already delivered to dev"), "{out}");
+    assert!(a.path().join("dev.NOTE.md").is_file());
+}
+
 /// clap hands `--resume` the next word: a blueprint's name there is the name, not a session id.
 #[cfg(unix)]
 #[test]
@@ -580,6 +653,41 @@ fn note_outside_a_session_with_two_placements_asks_for_project() {
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     assert!(proj.join("Ops.NOTE.md").exists());
+}
+
+/// A session that has cd'd into a subdirectory of its env's project still sends to that project.
+#[test]
+fn note_from_a_session_subdirectory_uses_the_envs_project() {
+    let cli = Cli::new();
+    let root = tempfile::tempdir().unwrap();
+    let (a, b) = (root.path().join("a"), root.path().join("b"));
+    let sub = a.join("sub");
+    for d in [a.join(".claude-env-Ops"), b.join(".claude-env-Ops"), a.join(".claude-env-Me"), sub.clone()] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    std::fs::write(
+        cli.config.path().join("placements.json"),
+        serde_json::json!({ "Ops": [&a, &b], "Me": [&a] }).to_string(),
+    )
+    .unwrap();
+    cli.ok(root.path(), &["add", "Ops", "--model", "opus"]);
+    cli.ok(root.path(), &["add", "Me", "--model", "opus"]);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aello"))
+        .args(["note", "Ops"])
+        .current_dir(&sub)
+        .env("AELLO_CONFIG_DIR", cli.config.path())
+        .env("HOME", cli.config.path())
+        .env("CLAUDE_CONFIG_DIR", a.join(".claude-env-Me"))
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write;
+    child.stdin.take().unwrap().write_all(b"hi").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(a.join("Ops.NOTE.md").exists() && !b.join("Ops.NOTE.md").exists());
 }
 
 #[test]
@@ -780,7 +888,7 @@ fn run_refuses_to_scaffold_the_home_dir() {
     cli.ok(home, &["add", "solo", "--model", "opus"]);
     let out = cli.run_claude(home, &["run", "dev", "-p", "hi"], &path, "");
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && err.contains("scaffolds a project") && err.contains("cd into a project"), "{err}");
+    assert!(!out.status.success() && err.contains("only a standalone blueprint may run there") && err.contains("cd into a project"), "{err}");
     assert!(!home.join("CLAUDE.md").exists() && !home.join(".claude-env-dev").exists());
     assert!(!std::fs::read_to_string(home.join("placements.json")).unwrap_or_default().contains("\"dev\""));
     let out = cli.run_claude(home, &["run", "solo", "-p", "hi"], &path, "");
@@ -1206,15 +1314,18 @@ fn search_finds_quotes_and_backslashes_in_a_tool_call() {
     std::fs::create_dir_all(&env).unwrap();
     let call = serde_json::json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "input": {
         "command": "type C:\\Users\\example\\notes.txt && echo \"cargo test\"",
-        "edits": [{"old_string": "a\\b"}],
+        "edits": [{"old_string": "a\\b"}, {"old_string": "C:\\Users\\example\\nested\\notes.txt"}],
     }}]}});
     std::fs::write(env.join("20200101_100000_aaaaaaaa_transcript.jsonl"), format!("{call}\n")).unwrap();
     for needle in ["C:\\Users\\example", "\"cargo test\"", "notes.txt"] {
         let out = cli.ok(cwd.path(), &["search", needle]);
         assert!(out.contains("  tool: type C:\\Users\\example\\notes.txt && echo \"cargo test\""), "{needle}: {out}");
     }
-    // A nested value stays searchable, as its JSON.
+    // A nested key stays searchable, and a nested string value matches as written -- here a
+    // Windows path with backslashes inside an edit's old_string, not only as re-escaped JSON.
     assert!(cli.ok(cwd.path(), &["search", "old_string"]).contains("1 hit"));
+    let out = cli.ok(cwd.path(), &["search", "C:\\Users\\example\\nested"]);
+    assert!(out.contains("1 hit") && out.contains("C:\\Users\\example\\nested\\notes.txt"), "{out}");
 }
 
 #[cfg(unix)]
@@ -1396,6 +1507,9 @@ fn config_shows_and_sets_keys_but_never_the_token() {
     assert!(cli.err(cwd.path(), &["config", "contextdb", ""]).contains("--unset contextdb"));
     // An empty machine name would sign routed notes `<env>@`.
     assert!(cli.err(cwd.path(), &["config", "machine", ""]).contains("--unset machine"));
+    // `plan` is an enum: the empty-value probe must not leak its internal placeholder.
+    let out = cli.err(cwd.path(), &["config", "plan", ""]);
+    assert!(out.contains("`plan` needs a value") && out.contains("--unset plan") && !out.contains("variant `x`"), "{out}");
     assert!(cli.err(cwd.path(), &["config", "nosuchkey", ""]).contains("no config key"));
     // The key the help names removes the machine: a machine is its route.
     cli.ok(cwd.path(), &["config", "machines.tmpbox.note", "true"]);
@@ -1564,4 +1678,268 @@ fn unarchive_into_another_project_leaves_the_first_ones_memory() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success() && !err.contains("moved here from"), "{err}");
     assert!(memory(&c, &a).join("about-a.md").exists() && !memory(&c, &c).join("about-a.md").exists());
+}
+
+/// The archived copy of the origin project's own mirror is not the target project's to take.
+#[cfg(unix)]
+#[test]
+fn unarchive_into_another_project_keeps_the_origins_mirror() {
+    let cli = Cli::new();
+    let parent = tempfile::tempdir().unwrap();
+    let (a, c) = (parent.path().join("a"), parent.path().join("c"));
+    for p in [&a, &c] {
+        std::fs::create_dir(p).unwrap();
+    }
+    let (_bin, path) = stub_claude("echo reply");
+    cli.ok(&a, &["add", "arc", "--model", "opus", "--role", "local"]);
+    assert!(cli.run_claude(&a, &["run", "arc", "-p", "hi"], &path, "").status.success());
+    let memory = |at: &Path, of: &Path| at.join(".claude-env-arc/projects").join(encoded(of)).join("memory");
+    std::fs::create_dir_all(memory(&a, &a)).unwrap();
+    std::fs::write(memory(&a, &a).join("about-a.md"), "a's").unwrap();
+    // A second run mirrors the memory, so the archive's copy carries it.
+    assert!(cli.run_claude(&a, &["run", "arc", "-p", "hi"], &path, "").status.success());
+    assert!(a.join("claude-internal/arc/memory/about-a.md").is_file());
+    cli.ok(&a, &["archive", "arc", "--yes"]);
+    let said = cli.ok(&c, &["unarchive", "arc", "--project", c.to_str().unwrap()]);
+    assert!(said.contains("Kept the archived mirror") && !said.contains("Moved mirror/ to"), "{said}");
+    assert!(!c.join("claude-internal/arc").exists());
+    assert!(cli.config.path().join("archive/arc/mirror/memory/about-a.md").is_file());
+    let out = cli.run_claude(&c, &["run", "arc", "-p", "hi"], &path, "");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(memory(&c, &a).join("about-a.md").exists() && !memory(&c, &c).join("about-a.md").exists());
+}
+
+/// `aello init` with a blueprint already present says so and exits without running
+/// claude or asking for a plan.
+#[test]
+fn init_exits_before_any_login_when_a_blueprint_exists() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    let out = Command::new(env!("CARGO_BIN_EXE_aello"))
+        .arg("init")
+        .current_dir(cwd.path())
+        .env("AELLO_CONFIG_DIR", cli.config.path())
+        .env("HOME", cli.config.path())
+        .env("PATH", "")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.contains("1 blueprint(s) already exist"), "{text}");
+    assert!(!text.contains("setup-token") && !text.contains("Which Claude plan"), "{text}");
+    assert!(cli.ok(cwd.path(), &["list"]).contains("dev"));
+}
+
+#[cfg(unix)]
+#[test]
+fn init_stops_after_a_cancelled_login_without_saving_a_blueprint() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (_bin, path) = stub_claude("exit 0");
+    // `claude setup-token` prints no token; a blank paste cancels the login.
+    let out = cli.run_claude(cwd.path(), &["init"], &path, "\n");
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.contains("Cancelled — nothing saved."), "{text}");
+    assert!(cli.ok(cwd.path(), &["list"]).contains("No blueprints"), "{}", cli.ok(cwd.path(), &["list"]));
+    assert!(!text.contains("First blueprint:"), "the wizard must not continue: {text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn run_resume_accepts_a_blueprint_name_regardless_of_case() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (_bin, path) = stub_claude("echo \"args: $*\"");
+    cli.ok(cwd.path(), &["add", "coder", "--model", "opus"]);
+    let out = cli.run_claude(cwd.path(), &["run", "--resume", "CODER", "-p", "hi"], &path, "");
+    let text = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success() && cwd.path().join(".claude-env-coder").is_dir(), "{text}");
+    assert!(text.contains("--continue") && !text.contains("--resume CODER"), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_pass_through_headless_run_prints_no_update_notice() {
+    use std::io::Write;
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (_bin, path) = stub_claude("echo \"headless=${AELLO_HEADLESS:-no}\"");
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    std::fs::write(cli.config.path().join("update-check.json"), format!("[{now},\"9.9.9\"]")).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_aello"))
+        .args(["run", "dev", "--", "-p", "hi"])
+        .current_dir(cwd.path())
+        .env("AELLO_CONFIG_DIR", cli.config.path())
+        .env("HOME", cli.config.path())
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env("PATH", &path)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"").unwrap();
+    let out = child.wait_with_output().unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success() && text.contains("headless=1"), "{text}");
+    assert!(!text.contains("9.9.9 is out"), "a headless run checked for an update:\n{text}");
+}
+
+/// `aello restore` is for an env that exists; on a fresh clone `aello pull` places it.
+#[test]
+fn restore_refuses_when_no_env_dir_exists() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus"]);
+    let out = cli.err(cwd.path(), &["restore", "dev"]);
+    assert!(out.contains("no env dir at") && out.contains("aello pull"), "{out}");
+    assert!(!cwd.path().join(".claude-env-dev").exists());
+}
+
+/// `aello mirror` must refuse a standalone blueprint instead of creating a mirror
+/// the next run would delete again.
+#[test]
+fn mirror_refuses_a_standalone_blueprint() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "solo", "--model", "opus"]);
+    let env = cwd.path().join(".claude-env-solo");
+    std::fs::create_dir(&env).unwrap();
+    std::fs::write(env.join(".aello.toml"), "name = \"solo\"\nmodel = \"opus\"\nrole = \"standalone\"\n").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_aello"))
+        .arg("mirror")
+        .current_dir(cwd.path())
+        .env("AELLO_CONFIG_DIR", cli.config.path())
+        .env("HOME", cli.config.path())
+        .env("CLAUDE_CONFIG_DIR", &env)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(!out.status.success() && text.contains("standalone") && text.contains("no mirror"), "{text}");
+    assert!(!cwd.path().join("claude-internal/solo").exists());
+}
+
+/// A `/sync` in an env with no `.aello-mirrored.json` must not delete the mirror's
+/// unconsumed handoff as stale.
+#[test]
+fn mirror_with_no_sync_record_keeps_the_pulled_resume_note() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "dev", "--model", "opus", "--role", "local"]);
+    let env = cwd.path().join(".claude-env-dev");
+    std::fs::create_dir(&env).unwrap();
+    std::fs::write(env.join(".aello.toml"), "name = \"dev\"\nmodel = \"opus\"\nrole = \"local\"\n").unwrap();
+    let mirror = cwd.path().join("claude-internal/dev");
+    std::fs::create_dir_all(&mirror).unwrap();
+    std::fs::write(mirror.join("handoff.md"), "FROM THE OTHER DESK").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_aello"))
+        .arg("mirror")
+        .current_dir(cwd.path())
+        .env("AELLO_CONFIG_DIR", cli.config.path())
+        .env("HOME", cli.config.path())
+        .env("CLAUDE_CONFIG_DIR", &env)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    assert!(out.status.success(), "{text}");
+    assert_eq!(std::fs::read_to_string(mirror.join("handoff.md")).unwrap(), "FROM THE OTHER DESK");
+    assert!(!cwd.path().join("dev.HANDOFF.md").exists(), "a no-record launch takes nothing");
+}
+
+/// Changing `--mirror-dir` moves the old mirror, including in the same edit as a rename.
+#[test]
+fn edit_moves_the_mirror_when_its_root_or_name_changes() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    let (r1, r2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    for r in [r1.path(), r2.path()] {
+        std::fs::create_dir(r.join(".git")).unwrap();
+    }
+    cli.ok(cwd.path(), &["add", "old", "--model", "opus", "--role", "local"]);
+    let env = cwd.path().join(".claude-env-old");
+    std::fs::create_dir(&env).unwrap();
+    std::fs::write(env.join(".aello.toml"), "name = \"old\"\nmodel = \"opus\"\nrole = \"local\"\n").unwrap();
+    cli.ok(cwd.path(), &["edit", "old", "--mirror-dir", r1.path().to_str().unwrap()]);
+    std::fs::create_dir_all(r1.path().join("old/memory")).unwrap();
+    std::fs::write(r1.path().join("old/memory/only.md"), "mirror only").unwrap();
+    let out = cli.ok(cwd.path(), &["edit", "old", "--rename", "new", "--mirror-dir", r2.path().to_str().unwrap()]);
+    assert!(out.contains("Moved the env dir") && out.contains("Moved the mirror from"), "{out}");
+    assert!(cwd.path().join(".claude-env-new").is_dir() && !env.exists());
+    assert!(r2.path().join("new/memory/only.md").is_file() && !r1.path().join("old").exists());
+    let inst = std::fs::read_to_string(cwd.path().join(".claude-env-new/.aello.toml")).unwrap();
+    assert!(inst.contains(r2.path().to_str().unwrap()), "{inst}");
+
+    // Changing only the root moves the mirror too.
+    let r3 = tempfile::tempdir().unwrap();
+    std::fs::create_dir(r3.path().join(".git")).unwrap();
+    let out = cli.ok(cwd.path(), &["edit", "new", "--mirror-dir", r3.path().to_str().unwrap()]);
+    assert!(out.contains("Moved the mirror from"), "{out}");
+    assert!(r3.path().join("new/memory/only.md").is_file() && !r2.path().join("new").exists());
+    assert!(std::fs::read_to_string(cwd.path().join(".claude-env-new/.aello.toml")).unwrap().contains(r3.path().to_str().unwrap()));
+}
+
+/// A rename whose old handoff would collide with an existing new-name handoff is
+/// refused before config.toml or any env dir changes.
+#[test]
+fn edit_rename_refuses_a_root_note_collision_before_changing_config() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "a", "--model", "opus"]);
+    std::fs::create_dir(cwd.path().join(".claude-env-a")).unwrap();
+    std::fs::write(cwd.path().join("a.HANDOFF.md"), "a's note").unwrap();
+    std::fs::write(cwd.path().join("b.HANDOFF.md"), "b's note").unwrap();
+    let out = cli.err(cwd.path(), &["edit", "a", "--rename", "b"]);
+    assert!(out.contains("b.HANDOFF.md") && out.contains("already exists"), "{out}");
+    assert!(cli.ok(cwd.path(), &["list"]).contains("a "));
+    assert!(cwd.path().join(".claude-env-a").is_dir() && !cwd.path().join(".claude-env-b").exists());
+    assert_eq!(std::fs::read_to_string(cwd.path().join("a.HANDOFF.md")).unwrap(), "a's note");
+}
+
+/// Archive checks the mirror before moving anything: a stray file there must not
+/// leave the env stranded in the archive with the blueprint still configured.
+#[test]
+fn archive_refuses_a_non_directory_mirror_before_moving_the_env() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "demo", "--model", "opus", "--role", "local"]);
+    std::fs::create_dir(cwd.path().join(".claude-env-demo")).unwrap();
+    std::fs::write(cwd.path().join(".claude-env-demo/history.jsonl"), "keep me").unwrap();
+    std::fs::create_dir(cwd.path().join("claude-internal")).unwrap();
+    std::fs::write(cwd.path().join("claude-internal/demo"), "a stray file").unwrap();
+    let out = cli.err(cwd.path(), &["archive", "demo", "--yes"]);
+    assert!(out.contains("claude-internal") && out.contains("not a directory"), "{out}");
+    assert!(cwd.path().join(".claude-env-demo/history.jsonl").is_file(), "the env did not move");
+    assert!(!cli.config.path().join("archive/demo").exists(), "no half-built archive");
+    assert!(cli.ok(cwd.path(), &["list"]).contains("demo"));
+}
+
+/// Unarchive checks the project's mirror destination before moving env/ into it.
+#[test]
+fn unarchive_refuses_a_blocked_mirror_destination_before_moving_the_env() {
+    let cli = Cli::new();
+    let cwd = tempfile::tempdir().unwrap();
+    cli.ok(cwd.path(), &["add", "demo", "--model", "opus", "--role", "local"]);
+    std::fs::create_dir(cwd.path().join(".claude-env-demo")).unwrap();
+    std::fs::write(cwd.path().join("demo.NOTE.md"), "waiting").unwrap();
+    std::fs::create_dir_all(cwd.path().join("claude-internal/demo/memory")).unwrap();
+    std::fs::write(cwd.path().join("claude-internal/demo/memory/keep.md"), "keep").unwrap();
+    cli.ok(cwd.path(), &["archive", "demo", "--yes"]);
+    // The archive left the original in-project mirror in place; replace claude-internal
+    // with a regular file so moving the archived mirror back would fail.
+    std::fs::remove_dir_all(cwd.path().join("claude-internal")).unwrap();
+    std::fs::write(cwd.path().join("claude-internal"), "blocker").unwrap();
+    let out = cli.err(cwd.path(), &["unarchive", "demo", "--project", cwd.path().to_str().unwrap()]);
+    assert!(out.contains("claude-internal") && out.contains("not a directory"), "{out}");
+    assert!(!cwd.path().join(".claude-env-demo").exists(), "the env did not move back yet");
+    assert!(cli.config.path().join("archive/demo/env").is_dir(), "the archive is intact");
+    assert!(cli.ok(cwd.path(), &["list"]).contains("No blueprints"), "the blueprint was not restored yet");
+    std::fs::remove_file(cwd.path().join("claude-internal")).unwrap();
+    let out = cli.ok(cwd.path(), &["unarchive", "demo", "--project", cwd.path().to_str().unwrap()]);
+    assert!(out.contains("Unarchived 'demo'"), "{out}");
+    assert!(cwd.path().join(".claude-env-demo").is_dir() && cwd.path().join("demo.NOTE.md").is_file());
+    assert!(cli.ok(cwd.path(), &["list"]).contains("demo"));
 }

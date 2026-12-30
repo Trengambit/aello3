@@ -123,7 +123,6 @@ fn spoken(v: &Value) -> Vec<(&'static str, String)> {
     let text_of = |c: &Value| match c {
         Value::String(s) => s.clone(),
         Value::Array(a) => a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
-        // A tool call's input: its strings as written, so quotes and backslashes match; the rest as JSON.
         Value::Object(o) => o.values().map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string)).collect::<Vec<_>>().join("\n"),
         other => other.to_string(),
     };
@@ -134,12 +133,40 @@ fn spoken(v: &Value) -> Vec<(&'static str, String)> {
             .filter_map(|b| match b["type"].as_str()? {
                 "text" => Some((who, b["text"].as_str()?.to_string())),
                 "thinking" => Some(("thinking", b["thinking"].as_str()?.to_string())),
-                "tool_use" => Some(("tool", text_of(&b["input"]))),
+                "tool_use" => {
+                    let mut parts = vec![];
+                    match &b["input"] {
+                        // Top-level keys are not searchable text (only values were, and the shape of
+                        // a command snippet is a contract); nested objects keep their keys below.
+                        Value::Object(o) => o.values().for_each(|x| input_text(x, &mut parts, true)),
+                        other => input_text(other, &mut parts, false),
+                    }
+                    Some(("tool", parts.join("\n")))
+                }
                 "tool_result" => Some(("result", text_of(&b["content"]))),
                 _ => None,
             })
             .collect(),
         _ => vec![],
+    }
+}
+
+/// A tool call's input, nested, as text to search: object keys (so `old_string` matches) and string
+/// values as written, not as re-escaped JSON, so quotes and backslashes (Windows paths) inside a
+/// nested edit match like a top-level value does. `keys` is false only for a top-level non-object.
+fn input_text(v: &Value, out: &mut Vec<String>, keys: bool) {
+    match v {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(a) => a.iter().for_each(|x| input_text(x, out, true)),
+        Value::Object(o) => {
+            for (k, x) in o {
+                if keys {
+                    out.push(k.clone());
+                }
+                input_text(x, out, true);
+            }
+        }
+        other => out.push(other.to_string()),
     }
 }
 

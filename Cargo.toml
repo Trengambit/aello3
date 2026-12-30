@@ -16,6 +16,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 clap_complete = "4"
 directories = "6"
+# Advisory locking for placements.json, so parallel runs do not lose placements.
+fs2 = "0.4"
 # unstable-rendered-line-info: Paragraph::line_count, to open the resume picker's messages at their end.
 ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
 serde = { version = "1", features = ["derive"] }

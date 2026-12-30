@@ -48,8 +48,10 @@ prefix = os.path.join(out_dir, f"{ts}_{session[:8]}")
 handoff = ""
 try:
     root = os.path.dirname(os.path.normpath(env_dir))  # the env dir sits at the project root
-    with open(os.path.join(root, f"{agent}.HANDOFF.md"), encoding="utf-8") as f:
-        handoff = f.read().strip()
+    note = os.path.join(root, f"{agent}.HANDOFF.md")
+    if not os.path.islink(note):  # a linked resume note is not ours to read
+        with open(note, encoding="utf-8", errors="replace") as f:
+            handoff = f.read().strip()
 except Exception:
     pass
 

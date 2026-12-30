@@ -45,7 +45,9 @@ esac
 dest="$BIN_DIR/$out"
 mkdir -p "$BIN_DIR"
 
-tmp="$(mktemp)"
+# A template, not bare `mktemp`: GNU mktemp accepts no argument, BSD/macOS
+# mktemp requires one and fails otherwise (the macOS install path).
+tmp="$(mktemp "${TMPDIR:-/tmp}/aello.XXXXXX")"
 trap 'rm -f "$tmp"' EXIT
 
 printf 'Downloading %s...\n' "$asset"
@@ -65,7 +67,7 @@ sha_tool=""
 if command -v sha256sum >/dev/null 2>&1; then sha_tool="sha256sum"
 elif command -v shasum >/dev/null 2>&1; then sha_tool="shasum -a 256"; fi
 if [ -n "$sha_tool" ]; then
-  sums="$(mktemp)"
+  sums="$(mktemp "${TMPDIR:-/tmp}/aello-sums.XXXXXX")"
   trap 'rm -f "$tmp" "$sums"' EXIT
   fetch SHA256SUMS "$sums" || die "could not download SHA256SUMS — not installing"
   want="$(awk -v a="$asset" '$2 == a || $2 == "*"a {print $1}' "$sums" | head -n 1)"

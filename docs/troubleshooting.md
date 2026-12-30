@@ -99,6 +99,10 @@ already mirrored the generated version, your text is in git history.
 written once and never overwritten by `run`. Replace it with
 `aello persona <name> --from FILE`, which also marks the blueprint `custom`.
 
+**"no env dir at ... — run `aello run <name>` ... first".** `aello restore`
+adopts a mirror into an env that already exists. On a fresh clone, `aello pull`
+places the env from the mirror; in an existing project, `aello run <name>` does.
+
 **`.claude/settings.json` in the project does nothing.** Claude Code reads
 settings from `CLAUDE_CONFIG_DIR`, which is the env dir. Put hooks,
 permissions and env vars in `.claude-env-<name>/settings.json`.
@@ -119,10 +123,16 @@ memory under `projects/` and slash commands under `commands/` are the parts
 to edit. An env reads and sets `config.toml` through `aello config`, which
 never prints the token.
 
-**"not placing '<name>' in your home dir".** A maintainer, contributor or
-local blueprint scaffolds a project (`CLAUDE.md`, `README.md`, `docs/`), and a
-`CLAUDE.md` in home would load in every env below it. `cd` into a project and
-run it there. A standalone blueprint runs in home.
+**"not placing '<name>' in your home dir".** Only a standalone blueprint may
+run in home. A maintainer, contributor or local blueprint scaffolds project
+files and keeps a mirror, so it belongs in a project; `cd` into one and run it
+there. A standalone blueprint runs in home.
+
+**"cannot check whether ... is committed" / a run inside a git repo fails
+without git.** aello asks git which files the repo tracks so a committed
+`.claude-env-<name>/` is never reconciled as yours. If git is missing or
+cannot read the repo, the run stops rather than skip that check. Install git
+or open the project outside the repo; a non-git project still runs without it.
 
 **"... is committed in this repo — aello only uses env dirs it created".**
 The repo carries a `.claude-env-<name>` dir; its settings and hooks would run
@@ -132,8 +142,9 @@ untrack it and keep its files: `git rm -r --cached .claude-env-<name>`. Then
 commit and run again.
 
 **"... is a symlink — aello does not write through links here".** A
-`<name>.HANDOFF.md`, `claude-internal/`, the mirror or a file in it, its
-`memory/`, `skills/` or `commands/`, or a scaffold path aello has to write
+`<name>.HANDOFF.md` (for any role), `claude-internal/`, the mirror directory or
+a link at its `memory/`, `skills/`, `commands/`, `persona.CLAUDE.md`,
+`handoff.md` or `blueprint.toml`, or a scaffold path aello has to write
 (`.gitignore`, `.gitattributes`, a hook in `.githooks`, `.github`,
 `.github/workflows`) is a link, which could point outside the project. Mirror
 links are refused before anything is read from them, on a fresh clone's first
@@ -145,6 +156,8 @@ is a link because you keep mirrors elsewhere, use `aello edit <name>
 --mirror-dir <git checkout>` instead, as the message says. The
 same holds for a symlinked `<name>.NOTE.md` inbox, which `aello note`
 refuses before it writes to any target.
+Links nested *inside* the mirror's `memory/`, `skills/` or `commands/` are
+skipped — never read, copied or pruned through — and do not fail the run.
 
 **"warning: python3 is not on PATH — aello's hooks (the guard too) will not
 run".** Every hook runs under Python 3.9 or newer (`python` on Windows).
@@ -210,11 +223,12 @@ was never committed. Another desk's note replaces the one here only when that
 history shows it did. Nothing to do: the note here loads at the next fresh
 start.
 
-**A launch took nothing from the mirror and listed its notes as "not in
+**A launch took none of the mirror's notes and listed them as "not in
 this env".** The env has no hash record (`.aello-mirrored.json`): an older
 aello made it, or the file was removed. Without it launch can't tell another
 desk's note from one this env deleted, or a new resume note from one already
-consumed. It records the mirror and takes nothing; a note that exists on both
+consumed. It records the mirror and takes no memory note or handoff (a skill
+of your own is taken: it cannot clobber anything); a note that exists on both
 sides with different text is named, and this env's copy is mirrored over the
 other. The mirror's is the committed one: `git checkout` the named file in
 the mirror, then `aello restore <name>`, takes it.
@@ -316,7 +330,11 @@ leave `Cargo.lock` one behind.
 
 ## Windows
 
-- Claude Code runs hook and `statusLine` commands through Git Bash. aello
+- Claude Code runs hook and `statusLine` commands through Git Bash, so Git for
+  Windows (or `CLAUDE_CODE_GIT_BASH_PATH`) is required on Windows even for a
+  standalone blueprint. Without it Claude Code falls back to PowerShell, which
+  does not expand `$CLAUDE_CONFIG_DIR` in these shell-form hook commands, so
+  every hook — the guard included — fails silently. aello
   registers them as bare commands on PATH (`python ...`, `aello statusline`),
   never as absolute paths with backslashes, and they survive `aello update`
   replacing the binary. Keep `aello` and `python` on PATH.

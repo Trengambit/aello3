@@ -42,6 +42,32 @@ fn load_registry() -> Registry {
         .unwrap_or_default()
 }
 
+/// Run `change` on the registry under a cross-process advisory lock, then save:
+/// load, change and write are one step, so two parallel `aello run`s cannot
+/// both add their project and then overwrite each other. The rename in
+/// `save_registry` keeps the file whole; this lock keeps the read-modify-write
+/// whole. It is a separate file because the registry itself is replaced by
+/// rename (a lock on the old file would guard nothing). Best effort, like the
+/// rest of the registry: when the lock cannot be opened the change still runs.
+fn with_registry(change: impl FnOnce(&mut Registry)) {
+    let Ok(path) = registry_path() else { return };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("json.lock"))
+        .ok()
+        .and_then(|f| fs2::FileExt::lock_exclusive(&f).ok().map(|()| f));
+    let mut reg = load_registry();
+    change(&mut reg);
+    save_registry(&reg);
+    // Closing the file releases the lock; this also happens when `change` panics.
+    drop(lock);
+}
+
 /// Written beside and renamed over, so a parallel run never reads a half-written registry. Best effort.
 fn save_registry(reg: &Registry) {
     let (Ok(path), Ok(text)) = (registry_path(), serde_json::to_string_pretty(reg)) else { return };
@@ -62,13 +88,12 @@ fn save_registry(reg: &Registry) {
 
 /// Remember that `name` is placed in `project`. Best effort.
 pub fn record_placement(name: &str, project: &Path) {
-    let mut reg = load_registry();
-    let paths = reg.entry(name.to_string()).or_default();
-    if paths.iter().any(|p| p == project) {
-        return;
-    }
-    paths.push(project.to_path_buf());
-    save_registry(&reg);
+    with_registry(|reg| {
+        let paths = reg.entry(name.to_string()).or_default();
+        if !paths.iter().any(|p| p == project) {
+            paths.push(project.to_path_buf());
+        }
+    });
 }
 
 /// Projects `name` was run in that no longer hold its env: where a moved project came from.
@@ -83,30 +108,28 @@ pub fn first_placement(name: &str) -> Option<PathBuf> {
 
 /// A moved project keeps its place in the order, so it still comes first where it did.
 pub fn moved_placement(name: &str, from: &Path, to: &Path) {
-    let mut reg = load_registry();
-    let Some(paths) = reg.get_mut(name) else { return };
-    paths.retain(|p| p != to);
-    for p in paths.iter_mut().filter(|p| *p == from) {
-        *p = to.to_path_buf();
-    }
-    save_registry(&reg);
+    with_registry(|reg| {
+        let Some(paths) = reg.get_mut(name) else { return };
+        paths.retain(|p| p != to);
+        for p in paths.iter_mut().filter(|p| *p == from) {
+            *p = to.to_path_buf();
+        }
+    });
 }
 
 /// `aello edit --rename`: the registry follows the blueprint's new name.
 pub fn rename_placements(old: &str, new: &str) {
-    let mut reg = load_registry();
-    let Some(paths) = reg.remove(old) else { return };
-    reg.entry(new.to_string()).or_default().extend(paths);
-    save_registry(&reg);
+    with_registry(|reg| {
+        let Some(paths) = reg.remove(old) else { return };
+        reg.entry(new.to_string()).or_default().extend(paths);
+    });
 }
 
 /// `aello remove`: the registry forgets the blueprint.
 pub fn forget_placements(name: &str) {
-    let mut reg = load_registry();
-    if reg.remove(name).is_none() {
-        return;
-    }
-    save_registry(&reg);
+    with_registry(|reg| {
+        reg.remove(name);
+    });
 }
 
 /// Every project holding `.claude-env-<name>`, here first. An env the registry
@@ -141,8 +164,16 @@ pub fn placements(name: &str, here: &Path) -> Vec<PathBuf> {
 fn locate(name: &str, here: &Path) -> Vec<PathBuf> {
     let held_here = env_dir(here, name).is_dir();
     let session = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
-    if held_here && session.as_deref().and_then(Path::parent) == Some(here) {
-        return vec![here.to_path_buf()];
+    // The session's own project is the env dir's parent. A session that has `cd`'d into a
+    // subdirectory still belongs to that project, so compare the env's parent, not the cwd.
+    let session_project = session
+        .as_deref()
+        .filter(|env| env.file_name().and_then(|f| f.to_str()).is_some_and(|f| f.starts_with(ENV_PREFIX)))
+        .and_then(Path::parent);
+    if let Some(project) = session_project {
+        if env_dir(project, name).is_dir() {
+            return vec![project.to_path_buf()];
+        }
     }
     let mut found: Vec<PathBuf> =
         load_registry().remove(name).unwrap_or_default().into_iter().filter(|p| env_dir(p, name).is_dir()).collect();
@@ -257,6 +288,11 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
 
     let stamp = crate::util::format_utc(std::time::SystemTime::now());
     let mut delivered: Vec<String> = vec![];
+    // What arrived stays arrived: a retry that names it again delivers it twice.
+    let sent = |delivered: &[String]| match delivered {
+        [] => String::new(),
+        d => format!("; already delivered to {}: send again without them", d.join(", ")),
+    };
     for (name, root) in roots {
         let path = root.join(format!("{name}.NOTE.md"));
         let new = !path.exists();
@@ -264,7 +300,7 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
             .create(true)
             .append(true)
             .open(&path)
-            .with_context(|| format!("could not open {}", path.display()))?;
+            .with_context(|| format!("could not open {}{}", path.display(), sent(&delivered)))?;
         let mut entry = String::new();
         if new {
             entry.push_str(&format!("> Inbox for {name}. Notes stack below; read them with /note-read.\n\n"));
@@ -273,17 +309,12 @@ pub fn cmd_note(targets: Vec<String>, from: Option<String>, project: Option<Path
         }
         let heading = format!("## from {from} — {stamp} UTC");
         entry.push_str(&format!("{heading}\n\n{body}\n"));
-        f.write_all(entry.as_bytes())?;
+        f.write_all(entry.as_bytes()).with_context(|| format!("could not append to {}{}", path.display(), sent(&delivered)))?;
         log_delivery(&from, name, &path, &heading);
         println!("{name}: {}", path.display());
         delivered.push(name.to_string());
     }
 
-    // What arrived stays arrived: a retry that names it again delivers it twice.
-    let sent = |delivered: &[String]| match delivered {
-        [] => String::new(),
-        d => format!("; already delivered to {}: send again without them", d.join(", ")),
-    };
     for (env, machine, route) in remote {
         let from = if signed { from.clone() } else { format!("{from}@{}", cfg.machine.as_deref().unwrap_or_default()) };
         let argv = route_argv(&route, &env, &from);

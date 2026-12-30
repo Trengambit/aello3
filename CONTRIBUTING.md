@@ -28,8 +28,9 @@ is the most useful thing you can send.
   people's data. Use a throwaway config dir and a demo project when you need to
   reproduce something.
 - **No email addresses in tracked text.** This is a hard rule in aello's own
-  repo: the public-repo pre-push hook scans the whole tracked tree and blocks
-  email literals in any file, including docs and examples. Link to GitHub
+  repo: the public-repo pre-push hook scans the tree at each commit being
+  pushed — tracked files other than `.githooks`, `package-lock.json` and
+  `*.lock` — and blocks email literals there, including docs and examples. Link to GitHub
   Issues, GitHub private vulnerability reporting and the maintainer's GitHub
   profile instead. The hook allowlists placeholders and `.local` addresses
   (the git identity aello writes for an env is one of those); real contact

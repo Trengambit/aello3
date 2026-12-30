@@ -95,8 +95,8 @@ These are deliberate.
   envs run as you, with the same filesystem and network reach, and share the
   Claude login set with `aello login`. aello is not a container, VM, separate
   user or permission boundary.
-- **Permissions are bypassed.** aello creates each env with Claude Code's
-  permissions bypassed: in a new `settings.json`,
+- **Permissions are bypassed.** A new env starts with Claude Code's
+  permissions bypassed: in its new `settings.json`,
   `permissions.defaultMode: bypassPermissions` and
   `skipDangerousModePermissionPrompt: true`. Inside a session Claude edits,
   commits and pushes without asking. An existing `settings.json` keeps
@@ -108,7 +108,8 @@ These are deliberate.
 - **The guard is a guard against accidents.** The `PreToolUse` guard hook
   denies a list of common risky operations: `git add -A`, force-push,
   `--no-verify`, changing `core.hooksPath`, hand edits of notes, deleting an
-  env dir, opening aello's `config.toml` by path, and so on. It is a guard
+  env dir, opening aello's `config.toml` or its config directory (including an
+  `AELLO_CONFIG_DIR` override), and so on. It is a guard
   against accidents, not a security boundary, a sandbox or a jail. A
   deliberately crafted command can get around it — that is expected, not a
   vulnerability. Only a specific refusal aello documents is in scope.
@@ -120,11 +121,13 @@ These are deliberate.
   through unscanned and says so. A clean hook run is not proof that a repo
   holds no secrets.
 - **Symlink checks are per-path.** aello refuses symlinks at the places it
-  writes and never reads through a symlinked mirror; it refuses a committed env
-  dir and a public-repo mirror stage. Those are checks at specific paths, not a
-  claim that every input is trustworthy. A repo's mirror, notes and handoff are
-  instructions in any case. A standalone env keeps no mirror, so the mirror
-  checks do not apply to it.
+  writes and never reads through a symlinked mirror (a link nested inside the
+  mirror's `memory/`, `skills/` or `commands/` is skipped, not followed); it
+  refuses a committed env dir, a symlinked resume note for every role, and a
+  public-repo mirror stage. Those are checks at specific paths, not a claim
+  that every input is trustworthy. A repo's mirror, notes and handoff are
+  instructions in any case. A standalone env keeps no mirror, but its handoff
+  link is still refused.
 - **Checksums are integrity, not signatures.** `install.sh` (when `sha256sum`
   or `shasum` is present) and `aello update` verify the download against the
   release's `SHA256SUMS`. The PowerShell install path has no checksum step.
@@ -134,7 +137,7 @@ These are deliberate.
   attribute. `aello update` uses GitHub's anonymous API.
 - **The login token is a credential.** `oauth_token` is stored in
   `config.toml`. `aello config` prints the file with the token hidden, and the
-  guard denies opening `config.toml` by path inside a session, but those are
+  guard denies opening `config.toml` or its config directory inside a session, but those are
   accident guards, not encryption or access control. On Unix, aello creates the
   config dir and file owner-only (`0700`/`0600`); on Windows the profile's ACLs
   apply. Do not paste `config.toml` into issues, screenshots or transcripts.

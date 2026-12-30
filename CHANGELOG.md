@@ -2,6 +2,62 @@
 
 ## [Unreleased]
 
+- Blueprint effort now reaches Claude: `aello run` passes `--effort <level>` and
+  still writes `effortLevel` for older Claude Code. Current Claude Code ignores
+  `effortLevel` in user settings for its current models and rejects `max`
+  there, so the blueprint's effort was silently ineffective.
+- A headless run passed through as `-- -p`/`--print` skips the plan question
+  and the update notice too, matching `AELLO_HEADLESS=1` and the docs.
+- `install.sh` runs on stock macOS: both temp files use portable `mktemp`
+  templates, with `TMPDIR` honoured.
+- Windows: Git for Windows (Git Bash) is documented as a requirement for the
+  hooks and status line; without it Claude Code's PowerShell fallback makes
+  every hook fail silently.
+- Guard: resolves the real config directory (`AELLO_CONFIG_DIR` or the platform
+  default, including Grep on a parent of it), so an override protects its
+  `config.toml` and a checkout named `aello` is no longer denied. It allows
+  `git -c core.hooksPath=.githooks`, and catches `git.exe`, `git add ./` or
+  `:/`, and `--work-tree <dir>`.
+- `placements.json` updates take an advisory lock and merge from a fresh read,
+  so parallel `aello run`s and `pull`s keep every placement.
+- Notes: a session that has `cd`'d into a subdirectory still sends to its own
+  project; a failed local target names what was already delivered.
+- Search: strings nested in a tool call's input (arrays and objects, such as an
+  `old_string` holding a Windows path) are found as written.
+- Archive and unarchive: restoring into another standing project keeps that
+  project's origin mirror and memory instead of adopting them; both check a
+  blocked mirror before moving env/; `aello archive` listing survives a closed
+  pipe.
+- `remove --purge` deletes the env and in-project mirror before removing the
+  blueprint, so a failed delete can be retried.
+- `aello edit --rename` with `--mirror-dir` moves the old mirror and updates
+  each moved env's `.aello.toml`; changing only `--mirror-dir` moves it too. A
+  rename refuses before config changes when a root note would collide or
+  `claude-internal` is a link.
+- `aello init` checks for blueprints before login, and a cancelled login saves
+  no blueprint. `run --resume <name>` matches the blueprint name
+  case-insensitively. `restore` requires an existing env, `aello mirror` refuses
+  a standalone env, and `aello config plan ""` says how to unset it.
+- Mirrors: a no-state launch adopts mirror-only user or `.aello-keep` skills
+  instead of pruning them; a no-record `/sync` keeps a pulled resume note; links
+  at the mirror directory (external roots included) or at a resume note are
+  refused, while a link nested in `memory/`, `skills/` or `commands/` is
+  skipped; a committed-env check fails closed when git cannot answer; a
+  case-only skill name is not pruned.
+- Hooks: SessionStart records notes as announced so the first prompt does not
+  repeat them; a heading-less or empty NOTE.md is not a note; the handoff check
+  and archive accept non-UTF-8 with replacement.
+- TUI: `A` archives this project's placement, so a blueprint placed in several
+  projects is no longer a dead end; docs scrolling stops at the end; the add
+  form's defaults are documented.
+- Docs and site corrected against the code: `--claude-md` never replaces an
+  existing persona; a fresh env takes the mirror's persona; `AELLO_CONTEXTDB` is
+  not a setting; the reference has an environment-variable table and the
+  `list --json` shape; `run --resume <name>`, local-only `notes.jsonl`,
+  `init`'s login order and fixed effort, the site's config.toml keys, Git Bash,
+  on-demand env files, command counts, symlink scope, mirror moves, contributor
+  sync wording and nested search are stated as the code behaves.
+
 ## [0.3.43] — 2026-12-30
 
 - README: a new front door — logo, badges, real TUI and CLI captures, the

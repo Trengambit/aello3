@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <strong>Isolated means config, not a sandbox.</strong> Early release (0.3); aello creates each env with Claude Code's permissions bypassed — use it in repos you trust.
+  <strong>Isolated means config, not a sandbox.</strong> Early release (0.3); a new env starts with Claude Code's permissions bypassed — use it in repos you trust.
 </p>
 
 <p align="center">
@@ -71,7 +71,7 @@ Roles decide what a run scaffolds into the project and how far `/sync` goes. `ae
 
 ### What isolated means
 
-Each blueprint gets its own `.claude-env-<name>/` in the project: its own `settings.json`, hooks, skills, memory, persona and status line. That is **config isolation** — not an OS sandbox. Envs run as you, on the same machine, with the same filesystem and network reach, and share the login set with `aello login` (without one, Claude asks each env to log in). aello creates each env with Claude Code's permissions bypassed: inside a session, Claude edits, commits and pushes without asking. The guard hook is **a guard against accidents, not a security boundary**. Read [Read this before you run](#read-this-before-you-run).
+Each blueprint gets its own `.claude-env-<name>/` in the project: its own `settings.json`, hooks, skills, memory, persona and status line. That is **config isolation** — not an OS sandbox. Envs run as you, on the same machine, with the same filesystem and network reach, and share the login set with `aello login` (without one, Claude asks each env to log in). aello starts each new env with Claude Code's permissions bypassed: inside a session, Claude edits, commits and pushes without asking. An existing `settings.json` keeps the permissions you set. The guard hook is **a guard against accidents, not a security boundary**. Read [Read this before you run](#read-this-before-you-run).
 
 ### What aello is not
 
@@ -106,7 +106,7 @@ Not a sandbox, a separate user or a separate machine. Not a web app, a hosted se
   <em><strong>The front door.</strong> <code>aello</code> with no arguments opens the TUI: every env and where it is placed, notes waiting, and the selected blueprint's detail. <code>F</code> toggles between all blueprints and those placed here; this capture shows all. Captured on aello 0.3.42; demo config; sample data; session titles seeded.</em>
 </p>
 
-The TUI needs a terminal. Keys: `↑`/`↓` or `j`/`k` move · `enter` run · `r` resume a session · `a` add · `e` edit · `d` delete (asks `y`) · `A` archive (asks `y`) · `F` all/here · `p` pull · `L` log in · `u` update and restart · `?` docs · `q`/`esc` quit · `ctrl+c` quit from any screen. Rename is CLI-only (`aello edit <name> --rename <new>`). The TUI shows `handoff` on a row until a fresh interactive session consumes the note.
+The TUI needs a terminal. Keys: `↑`/`↓` or `j`/`k` move · `enter` run · `r` resume a session · `a` add · `e` edit · `d` delete (asks `y`) · `A` archive (asks `y`; archives this project's placement when the blueprint is here) · `F` all/here · `p` pull · `L` log in · `u` update and restart · `?` docs · `q`/`esc` quit · `ctrl+c` quit from any screen. Rename is CLI-only (`aello edit <name> --rename <new>`). The TUI shows `handoff` on a row until a fresh interactive session consumes the note.
 
 ### The CLI and the room
 
@@ -169,7 +169,7 @@ curl -fsSL https://raw.githubusercontent.com/Trengambit/aello3/main/install.sh |
 aello init
 ```
 
-`init` runs `claude setup-token` when no shared token is stored, asks which plan the login is on (`pro`, `max`, `ultra`, `team`, `enterprise` or `unknown`), and asks for a first blueprint: name (default `coder`), model (`opus`), persona (`coder`), role (`maintainer`), effort (`high`). It writes `config.toml`. With a token already stored it skips login and plan; with blueprints already present it prints a message and exits. `aello login` and `aello plan` redo the two halves later.
+With no blueprints, `init` runs `claude setup-token` when no shared token is stored, asks which plan the login is on (`pro`, `max`, `ultra`, `team`, `enterprise` or `unknown`), and asks for a first blueprint: name (default `coder`), model (`opus`), persona (`coder`) and role (`maintainer`); effort is always `high`. It writes `config.toml`. With a token already stored it skips login and plan; with blueprints already present it prints a message and exits before any login. A cancelled login stops `init` without saving a blueprint. `aello login` and `aello plan` redo the two halves later.
 
 ### 02 · Add the blueprints
 
@@ -199,7 +199,7 @@ aello run reviewer   # another pane
 
 For the roles that sync, the project should already be a git repo: aello never runs `git init`, and it seeds its git hooks only where `.git` exists. Run in a subdirectory of a repo, it still places the env, but git hooks and `.github/` are seeded only at the repo root, and the run says so.
 
-Each run creates or updates `.claude-env-<name>/` — settings, seven hooks, the four skills (three for a standalone blueprint), memory seeds, inbox — scaffolds the files its role owns, adopts from the mirror and then mirrors, and launches `claude` with `CLAUDE_CONFIG_DIR` pointing at the env. The project's `.gitignore` gains `.claude-env-*`, `*.HANDOFF.md` and `*.NOTE.md`. The first run that seeds `.github/renovate.json` prints that Renovate does nothing until its GitHub App is installed.
+Each run creates or updates `.claude-env-<name>/` — settings, seven hooks, the four skills (three for a standalone blueprint), memory seeds and, for a mirror-keeping role, the mirror record — scaffolds the files its role owns, adopts from the mirror and then mirrors, and launches `claude` with `CLAUDE_CONFIG_DIR` pointing at the env. `inbox/` appears when `/note-read` first takes a note. The project's `.gitignore` gains `.claude-env-*`, `*.HANDOFF.md` and `*.NOTE.md`. The first run that seeds `.github/renovate.json` prints that Renovate does nothing until its GitHub App is installed.
 
 ### 04 · Work: `/note` and `/note-read`
 
@@ -231,7 +231,7 @@ writes `<name>.HANDOFF.md` at the project root. The skill asks for at most 400 w
 /sync
 ```
 
-The maintainer's nine steps: preflight; memory; docs; `aello mirror`; a sensitive-content read and, with an `origin`, a visibility check; stage by explicit path; commit with an `Env: <name>` trailer, `git pull --rebase --autostash`, push; deploy per `## Deploy`; a report of at most seven lines. A contributor syncs memory and its own `CHANGELOG` entry only and does not deploy; local runs the maintainer list without fetch, pull or push and skips the commit without `.git`; standalone has no `/sync`. A maintainer's first sync commits the project files and, with no `origin`, creates a private GitHub repo with `gh` and pushes. A public repo holding the mirror stops the sync before staging; move the mirror with `--mirror-dir` instead.
+The maintainer's nine steps: preflight; memory; docs; `aello mirror`; a sensitive-content read and, with an `origin`, a visibility check; stage by explicit path; commit with an `Env: <name>` trailer, `git pull --rebase --autostash`, push; deploy per `## Deploy`; a report of at most seven lines. A contributor's docs step is only its own `CHANGELOG` entry; it still mirrors, checks and commits (and pushes with an `origin`), and does not deploy. Local runs the maintainer list without fetch, pull or push and skips the commit without `.git`; standalone has no `/sync`. A maintainer's first sync commits the project files and, with no `origin`, creates a private GitHub repo with `gh` and pushes. A public repo holding the mirror stops the sync before staging; move the mirror with `--mirror-dir` instead.
 
 `aello mirror` is a real subcommand: `/sync` calls it from inside the env.
 
@@ -271,7 +271,7 @@ Back at the first desk, `git pull` (or `aello pull`) first. The next launch adop
 
 ### Settings
 
-`settings.json` is reconciled on every run. aello owns `model` and `effortLevel` from the blueprint; `includeCoAuthoredBy: false` when absent; `cleanupPeriodDays: 5` when absent or at aello's old `10` or `365` (any other value is left alone); `statusLine` set to `aello statusline` unless you set your own; and the seven hook groups. **In a new file only**, it adds `permissions.defaultMode: bypassPermissions` and `skipDangerousModePermissionPrompt: true`; an existing `settings.json` keeps whatever you set. Every other key and your own hook groups are kept, and a file that does not parse is left untouched with a warning. Retired 0.2 hooks (`speak.py`, `post-compact.py`, `duck.py`, `focus.py`, `notify.py`, `win_audio.ps1`) are removed.
+`settings.json` is reconciled on every run. aello owns `model` and `effortLevel` from the blueprint; `includeCoAuthoredBy: false` when absent; `cleanupPeriodDays: 5` when absent or at aello's old `10` or `365` (any other value is left alone); `statusLine` set to `aello statusline` unless you set your own; and the seven hook groups. `aello run` also passes `--effort <effort>` so current Claude Code models apply the blueprint's effort (`effortLevel` remains for older Claude Code and as a record). **In a new file only**, it adds `permissions.defaultMode: bypassPermissions` and `skipDangerousModePermissionPrompt: true`; an existing `settings.json` keeps whatever you set. Every other key and your own hook groups are kept, and a file that does not parse is left untouched with a warning. Retired 0.2 hooks (`speak.py`, `post-compact.py`, `duck.py`, `focus.py`, `notify.py`, `win_audio.ps1`) are removed.
 
 ### Seven hooks
 
@@ -300,11 +300,11 @@ Four generated skills; standalone gets three (no `/sync`). A run rewrites them u
 
 ### Memory and persona
 
-Memory lives per project path in `projects/<encoded cwd>/memory/`: two seeded notes, `working-style.md` and `review-style.md`, plus `MEMORY.md`. Seeds are written only when there is no `MEMORY.md` yet; an unedited seed note is brought up to date on a later run, and your edits are kept. The persona is `CLAUDE.md`, written once and never overwritten by `run`. `--claude-md coder` starts from the bundled coder persona; `none` starts with no persona. Replace it with `aello persona <name> --from <file>` — that sets the blueprint's persona to `custom` and leaves the file alone from then on. `aello edit <name> --claude-md …` changes the kind, and changes land at the next run. Commits are authored as the blueprint (`coder <coder@aello.local>`), and the co-author trailer is off.
+Memory lives per project path in `projects/<encoded cwd>/memory/`: two seeded notes, `working-style.md` and `review-style.md`, plus `MEMORY.md`. Seeds are written only when there is no `MEMORY.md` yet; an unedited seed note is brought up to date on a later run, and your edits are kept. The persona is `CLAUDE.md`, written once and never overwritten by `run`. `--claude-md coder` starts from the bundled coder persona; `none` starts with no persona. Replace it with `aello persona <name> --from <file>` — that sets the blueprint's persona to `custom` and leaves the file alone from then on. `aello edit <name> --claude-md …` sets the kind for an env that has no `CLAUDE.md` yet; it never replaces an existing persona. Commits are authored as the blueprint (`coder <coder@aello.local>`), and the co-author trailer is off.
 
 ### Launch and identity
 
-`aello run` starts `claude` with `CLAUDE_CONFIG_DIR` at the env, `AELLO_CONTEXTDB` at the archive, git author and committer name set to the blueprint and address `<name>@aello.local`, the shared login token and plan variables when set, and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000`. It first removes the shell's `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and plan variables, so an env never uses your personal login; with no shared login, Claude asks the env to log in and keeps that credential in the env dir. Arguments: `--continue` or `--resume <id>`, `-p <prompt>`, `--thinking-display summarized`, then anything after `--`. A `-p` or `--prompt` run — or claude's own `-p`/`--print` after `--` — sets `AELLO_HEADLESS=1`.
+`aello run` starts `claude` with `CLAUDE_CONFIG_DIR` at the env, `AELLO_CONTEXTDB` at the archive, git author and committer name set to the blueprint and address `<name>@aello.local`, the shared login token and plan variables when set, and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000`. It first removes the shell's `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and plan variables, so an env never uses your personal login; with no shared login, Claude asks the env to log in and keeps that credential in the env dir. Arguments: `--continue` or `--resume <id>`, `-p <prompt>`, `--thinking-display summarized`, `--effort <effort>`, then anything after `--`. A `-p` or `--prompt` run — or claude's own `-p`/`--print` after `--` — is headless: it sets `AELLO_HEADLESS=1`, does not ask the plan question, and does not check for a newer release.
 
 ### The status line
 
@@ -326,18 +326,18 @@ There is no archive for a session whose SessionEnd hook never ran: no Python, a 
 
 ## Four roles
 
-A role is workflow, not a permission level: it does not change what Claude may do. aello creates each env with Claude Code's permissions bypassed for every role. The role decides what the first run scaffolds into the project, what `/sync` does, and whether anything leaves the machine. `aello add` defaults to `standalone`; `aello init` offers `maintainer`.
+A role is workflow, not a permission level: it does not change what Claude may do. aello starts each new env with Claude Code's permissions bypassed for every role (an existing `settings.json` keeps what you set). The role decides what the first run scaffolds into the project, what `/sync` does, and whether anything leaves the machine. `aello add` defaults to `standalone`; `aello init` offers `maintainer`.
 
 | Role | Owns | Scaffolds when absent | `/sync` | Pushes |
 |---|---|---|---|---|
 | `maintainer` | The repo and its docs | `.gitignore` lines<br>`CHANGELOG.md`<br>`.gitattributes`<br>`VERSION`<br>`.github/workflows/{version,ci}.yml`<br>`.github/renovate.json`<br>`.githooks/{pre-commit,pre-push}`<br>`README.md`, `CLAUDE.md`, `docs/` | All nine steps: memory, all docs, mirror, sensitive-content check, commit, push, deploy, ≤7-line report; the first sync creates a private repo when there is no `origin` | Yes; a private repo when there is none |
-| `contributor` | Its own `CHANGELOG` entry | `.gitignore` lines<br>`CHANGELOG.md`<br>`.gitattributes` and git hooks when `.git`<br>only with an `origin`: `VERSION`, workflows, `renovate.json`<br>no README/CLAUDE/docs | Memory and `CHANGELOG` only; mirror; sensitive-content check (plus a visibility check with an origin); commit; no deploy; report | With an `origin`; without one it commits and reports local only |
+| `contributor` | Its own `CHANGELOG` entry | `.gitignore` lines<br>`CHANGELOG.md`<br>`.gitattributes` and git hooks when `.git`<br>only with an `origin`: `VERSION`, workflows, `renovate.json`<br>no README/CLAUDE/docs | Memory; `CHANGELOG` in the docs step; mirror; sensitive-content check (plus a visibility check with an origin); commit; no deploy; report | With an `origin`; without one it commits and reports local only |
 | `local` | The docs; no remote | `.gitignore` lines<br>`CHANGELOG.md`<br>`README.md`, `CLAUDE.md`, `docs/`<br>`.gitattributes` and hooks when `.git`<br>no `VERSION`/workflows/renovate | The maintainer list without fetch, pull or push; commits when there is a `.git`, skips the commit without one; deploys per `## Deploy` | Never |
 | `standalone` | Nothing | Only the three `.gitignore` lines | None — no `/sync` skill and no mirror | Never |
 
 - Every role adds the same three `.gitignore` lines: `.claude-env-*`, `*.HANDOFF.md`, `*.NOTE.md`.
-- Git hooks are seeded only when the project has `.git`; `.github/` and git hooks are seeded only at the repo root. aello never runs `git init`.
-- Scaffold files are written only when absent, with three exceptions: `.gitignore` lines are appended, a `.gitattributes` line is ensured, and aello's own git hooks are upgraded in place when their `aello-*-hook vN` marker is older.
+- Git hooks are seeded only when the project has `.git`; `.github/` and git hooks are seeded only at the repo root (a project that is not a git repo yet is its own root, so `.github/` is seeded there). aello never runs `git init`.
+- Scaffold files are written only when absent, with three exceptions: `.gitignore` lines are appended, a `.gitattributes` line is ensured, and aello's own git hooks are upgraded in place when the header's `aello-pre-commit vN` or `aello-pre-push vN` marker is older (currently v7).
 - `core.hooksPath=.githooks` is set only when nothing else claims the hooks: no hooks path in any scope, `.git/hooks` holds only `*.sample`, and `.githooks` holds only aello's current hooks. Otherwise the run prints the `git config core.hooksPath .githooks` command to activate them.
 - `.github/renovate.json` needs the Renovate GitHub App installed on the repo. Once it is, the grouped minor and patch PR auto-merges when its checks pass; a major waits.
 - Roles are not permissions. aello creates every role's env with Claude Code's permissions bypassed, and the guard is against accidents.
@@ -355,7 +355,7 @@ A desk is a machine running aello. The mirror, notes and the handoff are how a r
 - `blueprint.toml` — model, effort, role and persona kind. A launch writes it only when missing; `/sync` always writes this desk's, so an `aello edit` reaches the mirror at the next `/sync`.
 - `skills/` — aello's four as this desk writes them, plus your own skills. Generated skills are rewritten and pruned; a linked folder is never taken.
 - `memory/` and `commands/` — unions across desks; another desk's notes and commands are never pruned.
-- `persona.CLAUDE.md` — this desk's persona snapshot, written at every launch and `/sync`; it is never taken at launch.
+- `persona.CLAUDE.md` — this desk's persona snapshot, written at every launch and `/sync`. A brand-new env seeded from the mirror takes it as its `CLAUDE.md`; an existing env's persona is never replaced at launch.
 - `handoff.md` — the resume note, carried across.
 
 A launch and `/sync` (`aello mirror`) both adopt from the mirror before they write to it: what another desk changed since this desk last sync, where this copy stayed as it was. Memory, commands and your own skills are unions — a note deleted on one desk comes back from a desk that still has it, so delete it on each. A differing persona is kept by `aello restore`, which prints how to take the mirror's. The mirror's resume note replaces or removes the root note only when the mirror's git history, on the branch checked out, shows this desk's note was there and moved on; a branch switch or a discarded mirror change leaves the root note in place and names it.
@@ -365,7 +365,7 @@ A launch and `/sync` (`aello mirror`) both adopt from the mirror before they wri
 | Command | What it does |
 |---|---|
 | `aello pull [--project DIR]` | Runs `git pull --ff-only` when there is an upstream. Then, for every `claude-internal/<name>/blueprint.toml`, creates any missing blueprint and places its env seeded from the mirror — without launching Claude. Skips plain files; errors when there is no mirror. No upstream: places the mirrors as they are and says so. Does not discover `--mirror-dir` mirrors. |
-| `aello restore <name> [--project DIR]` | For an existing env: takes memory, skills, commands and the resume note from the mirror. Keeps a differing persona and prints the command to take the mirror's. Renames the blueprint if the mirror differs only in case. The restored resume note is delivered at the next launch. |
+| `aello restore <name> [--project DIR]` | For an existing env: takes memory, skills, commands and, when the mirror has one, the resume note. Keeps a differing persona and prints the command to take the mirror's. Renames the blueprint if the mirror differs only in case. The restored resume note is delivered at the next launch. |
 
 `aello pull` reads only `claude-internal/*/blueprint.toml`, written by `/sync` since 0.3.6. On another desk, for a rename, `git pull` first and then run the same `aello edit <old> --rename <new>`; running `aello pull` there first would create the new name beside the old one.
 
@@ -385,7 +385,7 @@ aello note reviewer@vps
 
 ### A separate mirror checkout
 
-`aello edit <name> --mirror-dir <dir>` puts the mirror at `<dir>/<name>/`, inside a separate git working tree — usually a private repo, though privacy is intended, not enforced. Use it when the project repo is public or should not hold the mirror. One mirror serves one blueprint and belongs to the first project that ran the blueprint on this machine; in any other project the env runs without a mirror and says so, `/sync` skips the mirror step, and `aello mirror` and `aello restore` refuse there. `aello pull` does not discover these mirrors. `--mirror-dir -` resets to the in-project mirror.
+`aello edit <name> --mirror-dir <dir>` puts the mirror at `<dir>/<name>/`, inside a separate git working tree — usually a private repo, though privacy is intended, not enforced. Use it when the project repo is public or should not hold the mirror. Changing `--mirror-dir` or using `--rename` moves the mirror from its old location; if the new location already holds one, that one is used and the old one is named. One mirror serves one blueprint and belongs to the first project that ran the blueprint on this machine; in any other project the env runs without a mirror and says so, `/sync` skips the mirror step, and `aello mirror` and `aello restore` refuse there. `aello pull` does not discover these mirrors. `--mirror-dir -` resets to the in-project mirror.
 
 On a public repo, `/sync` stops before staging the mirror: with an `origin`, `gh` is asked to confirm the repo is private. Remember what a mirror is: **a repo's `claude-internal/`, `*.NOTE.md` and `*.HANDOFF.md` become instructions to an agent running with permissions bypassed.** Do not put secrets in memory, notes, commands or personas; pull and run only in repos you trust.
 
@@ -404,15 +404,15 @@ On a public repo, `/sync` stops before staging the mirror: with an `origin`, `gh
 
 - **Claude Code** — `claude` on `PATH`, logged in with a Claude plan (Pro, Max, Ultra, Team or Enterprise), or a per-env login when there is no shared login. aello manages Claude Code only; a blueprint whose `agent` is not `claude` is refused at run. An `ANTHROPIC_API_KEY` in your shell is not passed into an env.
 - **Python 3.9 or newer** — on `PATH` as `python3` (`python` on Windows), for the seven hooks. Without it, or when it fails, `aello run` warns and still launches; the hooks — the guard included — do not run.
-- **git** — for `aello pull` and the roles that sync. aello never runs `git init`; it seeds git hooks only where `.git` exists.
+- **git** — for `aello pull` and the roles that sync, and to run inside a git repo: aello asks git whether the env dir is committed and refuses rather than guessing when git is missing. Outside a repo a run does not need git. On Windows, Git for Windows (Git Bash) is also what Claude Code runs the hooks and status line through; without Git Bash its PowerShell fallback does not expand `$CLAUDE_CONFIG_DIR` and every hook — the guard included — fails silently. Set `CLAUDE_CODE_GIT_BASH_PATH` if Git Bash is installed somewhere else. aello never runs `git init`; it seeds git hooks only where `.git` exists.
 - **`gh` (optional)** — only for `/sync` (the visibility check, and creating a private repo when a maintainer has no `origin`) and the pre-push hook's public-repo check. Without it, the pre-push hook lets the push through unscanned and says so.
 - **Prebuilt binaries** — Linux x86_64 (static musl), Windows x86_64, macOS arm64 and x86_64. The macOS binaries are built on `macos-latest` and **have not yet been run by anyone**; CI tests Linux and Windows only. Elsewhere, build from source with a Rust toolchain. There is no prebuilt Linux arm64 or Windows arm64 binary.
 
 | If this is missing | What happens |
 |---|---|
 | `claude` | `aello run` has already placed the env and scaffold, then exits 1: `could not launch 'claude' — is Claude Code installed and on PATH?` |
-| Python, or it fails | A warning that the hooks (the guard too) will not run, then Claude still launches. Python 3.6–3.8: three hooks fail (session start, prompt rules, transcript archive); before 3.6, none of them parse. |
-| `git` | `aello pull` and the sync roles cannot do their git steps. |
+| Python, or it fails | A warning that the hooks (the guard too) will not run, then Claude still launches. Python 3.6–3.8: three hooks fail (session start, prompt rules, transcript archive); before 3.6 they are unsupported — most do not parse, and the rest rely on newer APIs. |
+| `git` | In a git repo, `aello run` refuses rather than skip the check that the env dir is not committed; `aello pull` and the sync roles cannot do their git steps. |
 | `gh` | `/sync` cannot check visibility or create a repo; the pre-push public check lets the push through unscanned and says so. |
 
 ### Install with `sh` — Linux, macOS, Git Bash
@@ -442,7 +442,7 @@ This needs a Rust toolchain and builds `main`, the newest commits — not necess
 
 ### Update and uninstall
 
-`aello update [--force]` downloads the Latest release's binary for this OS and architecture, plus `SHA256SUMS`, anonymously from GitHub; verifies SHA-256; and replaces the running binary in place. It never installs an older release unless `--force` is given. It needs the network and a user-writable install directory. GitHub's anonymous API allows 60 calls an hour per IP, shared behind a NAT; a 403 or 429 gives a rate-limit message. On Windows, another running `aello.exe` blocks the replace — close other aello windows. Interactive `aello run` and the TUI header show a newer-release notice at most once a day (three-second timeout; silent offline); `aello run -p` never does. The TUI's `u` updates and restarts.
+`aello update [--force]` downloads the Latest release's binary for this OS and architecture, plus `SHA256SUMS`, anonymously from GitHub; verifies SHA-256; and replaces the running binary in place. It never installs an older release unless `--force` is given. It needs the network and a user-writable install directory. GitHub's anonymous API allows 60 calls an hour per IP, shared behind a NAT; a 403 or 429 gives a rate-limit message. On Windows, another running `aello.exe` blocks the replace — close other aello windows. Interactive `aello run` and the TUI header show a newer-release notice at most once a day (three-second timeout; silent offline); a headless run — `-p`/`--prompt`, or claude's own `-p`/`--print` after `--` — never does. The TUI's `u` updates and restarts.
 
 - **Binary:** remove `~/.local/bin/aello` (or `cargo uninstall aello`); on Windows, `%USERPROFILE%\.local\bin\aello.exe`.
 - **Config and contextdb:** `~/.config/aello` and `~/.local/share/aello` on Linux, `~/Library/Application Support/aello` on macOS, `%APPDATA%\aello` on Windows, plus any `contextdb` path set in `config.toml`.
@@ -452,7 +452,7 @@ This needs a Rust toolchain and builds `main`, the newest commits — not necess
 
 ### Windows notes
 
-- Hooks and the status line run through Git Bash. Keep `aello` and `python` on `PATH`; aello registers them as bare commands, not absolute backslash paths, so they survive `aello update` replacing the binary.
+- Hooks and the status line run through Git Bash, so Git for Windows (or `CLAUDE_CODE_GIT_BASH_PATH`) is required on Windows even for a standalone blueprint. Keep `aello` and `python` on `PATH`; aello registers them as bare commands, not absolute backslash paths, so they survive `aello update` replacing the binary.
 - aello finds `claude.cmd` (or `claude.exe`/`claude.bat`) on `PATH` itself.
 - The binaries are unsigned. SmartScreen may ask ("More info" → "Run anyway"); `install.sh` clears macOS quarantine, not Windows SmartScreen.
 - Testing a slash command from Git Bash: `aello run x -p "/sync"` has its leading slash rewritten to a Windows path. Set `MSYS_NO_PATHCONV=1` first.
@@ -468,7 +468,7 @@ cd ~/my-project        # a git repo for the roles that scaffold and sync
 aello run coder
 ```
 
-1. **`aello init`** — with no shared login, runs `claude setup-token`, asks your plan and asks for a first blueprint (defaults: `coder`, `opus`, the `coder` persona, `maintainer`, effort `high`). With a token saved it skips the login; with blueprints already present it prints a message and exits. `aello login` and `aello plan` redo the two halves.
+1. **`aello init`** — with no blueprints and no shared login, runs `claude setup-token`, asks your plan and asks for a first blueprint: name, model, persona and role (defaults `coder`, `opus`, the `coder` persona, `maintainer`; effort is always `high`). With blueprints already present it prints a message and exits before any login; a token already saved skips login and plan. A cancelled login stops `init` without saving a blueprint. `aello login` and `aello plan` redo the two halves.
 2. **`cd ~/my-project`** — for a new project, run `git init` first; aello never does. Run aello from the repo root so git hooks and `.github/` are seeded there when the role owns them.
 3. **`aello run coder`** — places `.claude-env-coder/`, writes the role's scaffold and launches Claude Code. Run it from a terminal.
 4. **Work.** End the shift with `/handoff`, then `/sync`. On another desk, `aello pull`, then `aello run coder`.
@@ -479,7 +479,7 @@ Want more rooms? `aello add reviewer --model sonnet --role contributor`, then `a
 
 ## Command reference
 
-There are 22 subcommands: 21 shown by `aello --help`, plus the hidden `statusline` that Claude Code runs. (`help` is clap's built-in.) With no arguments, `aello` opens the TUI, which needs a terminal. Every command prints its own help with `--help`. The site's [commands page](https://aello.8thfloorhq.com/commands/) and the [reference](docs/reference.md#commands) have full synopses and details.
+There are 22 aello subcommands: 21 are listed by `aello --help` (whose command table also includes clap's built-in `help`), and the hidden `statusline` that Claude Code runs is the 22nd. With no arguments, `aello` opens the TUI, which needs a terminal. Every command prints its own help with `--help`. The site's [commands page](https://aello.8thfloorhq.com/commands/) and the [reference](docs/reference.md#commands) have full synopses and details.
 
 | Command | What it does |
 |---|---|
@@ -489,7 +489,7 @@ There are 22 subcommands: 21 shown by `aello --help`, plus the hidden `statuslin
 | `config [key [value] \| --unset key]` | Show `config.toml` with the token hidden; get, set or remove one key. |
 | `add <name> --model M [--claude-md coder\|none\|custom\|PATH] [--role R] [--effort E]` | Add a blueprint. Defaults: `--claude-md none`, `--role standalone`, `--effort high`. |
 | `list [--json]` | Print the blueprints. |
-| `edit <name> [--rename N] [--model M] [--claude-md P] [--role R] [--effort E] [--mirror-dir PATH\|-]` | Change a blueprint; applies at the next run. `--rename` moves its env, mirror and notes. |
+| `edit <name> [--rename N] [--model M] [--claude-md P] [--role R] [--effort E] [--mirror-dir PATH\|-]` | Change a blueprint; applies at the next run (an existing persona is never replaced by `--claude-md`). `--rename` moves its env, mirror and notes; changing `--mirror-dir` moves the mirror too. |
 | `remove <name> [--yes] [--purge]` | Remove a blueprint. `--purge` also deletes its env dir and in-project mirror in the current project. |
 | `archive [name] [--project DIR] [--yes]` | Retire an env to `~/archive/aello-envs/`; with no name, list the archive. |
 | `unarchive <name> [--project DIR]` | Bring an archived env back. |
@@ -517,7 +517,7 @@ The [reference](docs/reference.md) is exhaustive; this is the map.
 | Config dir | `~/.config/aello` (Linux) · `~/Library/Application Support/aello` (macOS) · `%APPDATA%\aello\config` (Windows); `AELLO_CONFIG_DIR` overrides |
 | Env dir | `<project>/.claude-env-<name>/`; `CLAUDE_CONFIG_DIR` for that session |
 | Project root | `.gitignore` lines · `<name>.HANDOFF.md` · `<name>.NOTE.md` · `claude-internal/<name>/` |
-| Contextdb | `~/.local/share/aello/contextdb` (Linux) · `~/Library/Application Support/aello/contextdb` (macOS) · `%APPDATA%\aello\contextdb` (Windows); `contextdb` in `config.toml` or `AELLO_CONTEXTDB` |
+| Contextdb | `~/.local/share/aello/contextdb` (Linux) · `~/Library/Application Support/aello/contextdb` (macOS) · `%APPDATA%\aello\contextdb` (Windows); change it with `aello config contextdb <dir>` (the `contextdb` key). `AELLO_CONTEXTDB` is set by a launch for the hooks; it is not a setting |
 | Archive | `~/archive/aello-envs/<name>/`; `AELLO_ARCHIVE_DIR` overrides |
 
 ### `config.toml`
@@ -533,9 +533,9 @@ The [reference](docs/reference.md) is exhaustive; this is the map.
 
 `aello config` prints the file with the token hidden; `aello config KEY [VALUE]` gets or sets one key; `--unset KEY` removes it; an empty value is refused. A save rewrites the file from what aello read: comments and unknown keys are dropped, and a symlinked `config.toml` becomes a regular file. Blueprints change through `add`, `edit` and `remove`; the token only through `login`.
 
-Other files in the config dir: `placements.json` (which projects each blueprint has run in; used by `note` and `rename`), `notes.jsonl` (one line per **local** delivered note), and `update-check.json` (the last update check and its answer; GitHub is asked at most once a day).
+Other files in the config dir: `placements.json` (which projects each blueprint has run in; used by `note` and `rename`), `placements.json.lock` (the advisory lock held while that file is updated), `notes.jsonl` (one line per **local** delivered note), and `update-check.json` (the last update check and its answer; GitHub is asked at most once a day).
 
-The env dir holds `.aello.toml` (this placement), `settings.json`, `.claude.json`, `CLAUDE.md` (the persona), `persona.gen`, `hooks/`, `skills/`, `commands/`, `projects/<encoded cwd>/memory/`, `inbox/`, `.aello-mirrored.json`, `.aello-adopted` and `.notes-seen`. Contextdb stores `<project dir name>/<env name>/<timestamp>_<session id first 8>_transcript.jsonl`, `_subagents/` and `_end.jsonl`; `project` is the folder's name only, so same-named projects share one. The archive holds `env/`, `mirror/`, root notes, `contextdb-<project>/<name>/`, `blueprint.toml` and `ORIGIN`.
+The env dir can hold `.aello.toml` (this placement), `settings.json`, `.claude.json`, `CLAUDE.md` (the persona), `persona.gen`, `hooks/`, `skills/`, `commands/`, `projects/<encoded cwd>/memory/`, `inbox/`, `.aello-mirrored.json`, `.aello-adopted` and `.notes-seen`. `inbox/` appears on the first `/note-read`, `commands/` when the env or mirror has slash commands, `.aello-adopted` only after a launch took from the mirror, `.notes-seen` after a note is announced, and `.aello-mirrored.json` only for a mirror-keeping role. Contextdb stores `<project dir name>/<env name>/<timestamp>_<session id first 8>_transcript.jsonl`, `_subagents/` and `_end.jsonl`; `project` is the folder's name only, so same-named projects share one. The archive holds `env/`, `mirror/`, root notes, `contextdb-<project>/<name>/`, `blueprint.toml` and `ORIGIN`.
 
 ### Environment variables
 
@@ -549,7 +549,7 @@ aello calls envs isolated. That means isolated config, not contained code. Read 
 
 **A · Early release (0.3).** Every push is tested on Linux and Windows; the macOS binaries are built and not yet run by anyone. Expect rough edges and change between 0.3.x releases. Bugs and feedback go to [GitHub Issues](https://github.com/Trengambit/aello3/issues).
 
-**B · Permissions are bypassed.** aello creates each env with Claude Code's permissions bypassed: inside a session, Claude edits, commits and pushes without asking. The guard hook blocks common accidents — `git add -A`, force-push, `--no-verify`, hand edits of notes, deleting an env dir — and is a guard against accidents, not a security boundary. Envs run as you, on your filesystem and network, not in a sandbox.
+**B · Permissions are bypassed.** A new env starts with Claude Code's permissions bypassed: inside a session, Claude edits, commits and pushes without asking; an existing `settings.json` keeps what you set. The guard hook blocks common accidents — `git add -A`, force-push, `--no-verify`, hand edits of notes, deleting an env dir — and is a guard against accidents, not a security boundary. Envs run as you, on your filesystem and network, not in a sandbox.
 
 **C · A repo becomes instructions.** A repo's `claude-internal/` mirror, its `*.NOTE.md` inboxes and its `*.HANDOFF.md` resume notes become instructions to an agent running with permissions bypassed. Pull and run only in repos you trust.
 
@@ -573,7 +573,7 @@ aello releases itself from `main`. This is the delivery pipeline.
 4. **Publish.** The release job downloads the four binaries, writes `SHA256SUMS`, uploads it, and marks `vX.Y.Z` published and **Latest**. `install.sh` and `aello update` read the release GitHub marks Latest; there is no rolling `latest` release.
 5. **After the run.** The release commit is on `main`; pull it (`git pull --ff-only`) before you build or read `VERSION`. Until then, `VERSION`, `Cargo.toml`, `Cargo.lock` and `aello --version` report the previous version. The released version is `VERSION` after that pull.
 6. **Docs-only pushes still release.** A documentation change runs the same tests, bumps the patch, rebuilds all four binaries and publishes, marked Latest. This README is carried by a documentation-only release; the captures remain aello 0.3.42, and no application code changed. When `[Unreleased]` has no entries, the release notes are just the build line.
-7. **Update.** `aello update` (or `u` in the TUI) takes the Latest release. Interactive runs check for a newer release at most once a day, with a three-second timeout; offline, nothing is said. `-p` runs never check.
+7. **Update.** `aello update` (or `u` in the TUI) takes the Latest release. Interactive runs check for a newer release at most once a day, with a three-second timeout; offline, nothing is said. A headless run never checks, and never asks the plan question.
 
 The feature site is a separate public repo and a separate release: `Trengambit/aello-site` is updated after aello's release and deployed by its own GitHub Pages workflow.
 
@@ -591,7 +591,7 @@ cargo audit                    # if cargo-audit is installed; not part of aello'
 target/debug/aello --help
 ```
 
-`cargo test` is the same command CI runs on Linux and Windows. The suite covers placement, settings migration, the hooks under Python and `sh`, the git hooks, mirror and restore round trips, note routing, and the CLI commands — including `aello run` with a stub `claude`, so no real Claude Code session is needed. `cargo audit` is not in aello's own CI; run it locally if you have `cargo-audit`. macOS is not in CI: the macOS binaries are built by the release workflow and have not been run by anyone.
+`cargo test` is the same command CI runs on Linux and Windows. The suite covers placement, settings migration, the hooks under Python and `sh`, the git hooks, mirror and restore round trips, note routing, and the CLI commands — including `aello run` with a stub `claude`, so no real Claude Code session is needed. `cargo audit` is not in aello's own CI; run it locally if you have `cargo-audit`. macOS is not in CI: the macOS binaries are built by the release workflow and have not been run by anyone; the `install.sh` macOS path uses portable `mktemp` templates, but the macOS binaries themselves remain unrun.
 
 Use `target/debug/aello` while developing: `aello update` installs only published releases, not your working tree. Run the suite on Windows too for path, CRLF and `python`/`python3` changes; CI does.
 

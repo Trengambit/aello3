@@ -189,7 +189,9 @@ struct App {
 enum Action {
     Run(String, launch::Resume),
     Login,
-    Archive(String),
+    /// Name, and the project whose env to archive when the selected blueprint is
+    /// placed here (None archives by the registry's only placement).
+    Archive(String, Option<PathBuf>),
     Update,
     Pull,
 }
@@ -228,7 +230,7 @@ pub fn run() -> Result<()> {
             None => return Ok(()),
             Some(Action::Run(name, resume)) => crate::run(&name, resume, None, &[]).map(|c| format!("{name} exited ({c})")),
             Some(Action::Login) => crate::login().map(|saved| if saved { "Login saved." } else { "Login cancelled: nothing saved." }.into()),
-            Some(Action::Archive(name)) => crate::archive::archive(&name, None, true)
+            Some(Action::Archive(name, project)) => crate::archive::archive(&name, project, true)
                 .map(|_| format!("Archived '{name}'. aello unarchive {name} brings it back.")),
             Some(Action::Pull) => crate::pull(None).map(|_| "Pulled: the envs of this repo are here now.".into()),
             Some(Action::Update) => match crate::update::run(false) {
@@ -406,9 +408,15 @@ impl App {
             }
             Mode::ConfirmArchive => {
                 let name = self.selected().map(|b| b.name.clone());
+                // The TUI is in one project: archive the env here when the blueprint is
+                // placed here, so a blueprint placed in several projects is not a dead end.
+                let project = name
+                    .as_ref()
+                    .filter(|n| place::env_dir(&self.project, n).exists())
+                    .map(|_| self.project.clone());
                 self.mode = Mode::List;
                 if let (KeyCode::Char('y'), Some(name)) = (code, name) {
-                    return Ok(Some(Some(Action::Archive(name))));
+                    return Ok(Some(Some(Action::Archive(name, project))));
                 }
             }
             Mode::Docs(i, scroll) => match code {
@@ -617,9 +625,19 @@ impl App {
             Mode::Docs(i, scroll) => {
                 let (slug, text) = crate::docs::DOCS[*i];
                 let page = body.union(detail);
+                let block = panel(&slug.to_uppercase(), false);
+                // Scroll counts lines, so clamp it to the wrapped text: without this a few
+                // PgDn presses past the end leave an empty page (and as many PgUps to return).
+                let inner = block.inner(page);
+                let above = u16::try_from(
+                    Paragraph::new(text).wrap(Wrap { trim: false }).line_count(inner.width),
+                )
+                .unwrap_or(u16::MAX)
+                .saturating_sub(inner.height);
+                *scroll = (*scroll).min(above);
                 f.render_widget(Clear, page);
                 f.render_widget(
-                    Paragraph::new(text).wrap(Wrap { trim: false }).scroll((*scroll, 0)).block(panel(&slug.to_uppercase(), false)),
+                    Paragraph::new(text).wrap(Wrap { trim: false }).scroll((*scroll, 0)).block(block),
                     page,
                 );
             }
@@ -851,7 +869,82 @@ mod tests {
         assert!(press(&mut app, 'n').is_none(), "any other key cancels");
         assert!(matches!(app.mode, Mode::List));
         press(&mut app, 'A');
-        assert!(matches!(press(&mut app, 'y'), Some(Some(Action::Archive(n))) if n == "demo"));
+        assert!(matches!(press(&mut app, 'y'), Some(Some(Action::Archive(n, _))) if n == "demo"));
+    }
+
+    /// `A`/`y` archives the env in the project the TUI is in; otherwise `aello archive`
+    /// would refuse a blueprint placed in more than one project with "pass --project".
+    #[test]
+    fn archive_carries_the_current_project_when_its_env_is_here() {
+        use super::{Action, App, Mode};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent};
+        let project = tempfile::tempdir().unwrap();
+        let demo = crate::config::Blueprint {
+            name: "demo".into(),
+            model: "opus".into(),
+            agent: "claude".into(),
+            claude_md: None,
+            role: crate::config::Role::Maintainer,
+            effort: "high".into(),
+            mirror_root: None,
+        };
+        let app = |project: &std::path::Path| App {
+            project: project.into(),
+            blueprints: vec![demo.clone()],
+            infos: vec![],
+            everywhere: vec![],
+            show_all: false,
+            list: ratatui::widgets::ListState::default().with_selected(Some(0)),
+            mode: Mode::List,
+            status: String::new(),
+            newer: None,
+        };
+        let archive = |app: &mut App| {
+            app.on_key(KeyEvent::from(KeyCode::Char('A'))).unwrap();
+            app.on_key(KeyEvent::from(KeyCode::Char('y'))).unwrap()
+        };
+        // No env here: let the registry pick the only placement (or say it cannot).
+        assert!(matches!(archive(&mut app(project.path())), Some(Some(Action::Archive(n, None))) if n == "demo"));
+        std::fs::create_dir(project.path().join(".claude-env-demo")).unwrap();
+        assert!(matches!(
+            archive(&mut app(project.path())),
+            Some(Some(Action::Archive(n, Some(p)))) if n == "demo" && p == project.path()
+        ));
+    }
+
+    /// Scrolling the bundled docs must stop at the last wrapped line, not run off into
+    /// an empty page (a few PgDn presses used to leave nothing to read).
+    #[test]
+    fn docs_scroll_stops_at_the_end() {
+        use super::{App, Mode};
+        use ratatui::crossterm::event::{KeyCode, KeyEvent};
+        let mut app = App {
+            project: "/p".into(),
+            blueprints: vec![],
+            infos: vec![],
+            everywhere: vec![],
+            show_all: false,
+            list: ratatui::widgets::ListState::default(),
+            mode: Mode::Docs(2, 0), // docs/skills.md
+            status: String::new(),
+            newer: None,
+        };
+        for _ in 0..50 {
+            app.on_key(KeyEvent::from(KeyCode::Char(' '))).unwrap();
+        }
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 24)).unwrap();
+        term.draw(|f| app.draw(f)).unwrap();
+        let screen = term.backend().to_string();
+        assert!(screen.contains("as one.") && screen.contains("counts"), "the last page is shown:\n{screen}");
+        let Mode::Docs(_, scroll) = app.mode else { panic!("still reading the docs") };
+        assert!(scroll < 50 * 20, "scroll was clamped to the text: {scroll}");
+        // A single PgDn back still shows text; scrolling up from the top does not underflow.
+        for _ in 0..60 {
+            app.on_key(KeyEvent::from(KeyCode::PageUp)).unwrap();
+        }
+        term.draw(|f| app.draw(f)).unwrap();
+        let screen = term.backend().to_string();
+        assert!(screen.contains("Every env is seeded with four skills"), "the first page is back:\n{screen}");
     }
 
     #[test]

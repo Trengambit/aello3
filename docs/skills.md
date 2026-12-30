@@ -28,13 +28,14 @@ Notes for an env collect in `<Env>.NOTE.md` at its project root:
   open, its first reply runs `/note-read` and handles them alongside your message.
 - A session that is already running does the same in its reply to your next prompt
   after a note arrives. You never need to ask.
-- Nothing ever deletes an inbox except `/note-read`.
+- No hook or env deletes an inbox: `/note-read` takes it with `aello note
+  --take`, `aello archive` moves it with the env, and a user can remove it.
 - Every local inbox delivery is logged in `<config dir>/notes.jsonl`; a note
   routed to another machine is not logged there.
 
 `aello note` finds the target's project:
-1. Inside a session, an env placed in the session's own project gets the note
-   there.
+1. Inside a session, an env placed in the session's own project — the env
+   dir's parent, even from a subdirectory — gets the note there.
 2. Otherwise every placement counts, the current directory's included: the
    projects recorded each time you `aello run`.
 3. When none is recorded, it searches your home directory 4 levels deep.

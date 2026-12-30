@@ -186,6 +186,26 @@ pub fn load_instance(env: &Path) -> Option<Instance> {
     toml::from_str(&std::fs::read_to_string(env.join(".aello.toml")).ok()?).ok()
 }
 
+/// Whether this env keeps a record of its last mirror (`<env>/.aello-mirrored.json`): a launch
+/// with no record cannot tell another desk's work from its own changes, so it takes nothing.
+pub fn has_mirror_state(env: &Path) -> bool {
+    env.join(MIRROR_STATE).exists()
+}
+
+/// Whether `project` is inside a git work tree: git is asked first, and when git cannot answer
+/// (missing, or refusing the repo) a `.git` entry in the project or an ancestor is the fallback.
+fn in_git_work_tree(project: &Path) -> bool {
+    if let Ok(o) = std::process::Command::new("git").arg("-C").arg(project).args(["rev-parse", "--is-inside-work-tree"]).output() {
+        if o.status.success() {
+            return String::from_utf8_lossy(&o.stdout).trim() == "true";
+        }
+    }
+    fn dot_git(p: &Path) -> bool {
+        p.ancestors().any(|a| a.join(".git").exists())
+    }
+    dot_git(project) || project.canonicalize().ok().is_some_and(|p| dot_git(&p))
+}
+
 pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role, machine: Option<&str>, routes: &[&str]) -> Result<PathBuf> {
     let env = env_dir(project, &inst.name);
     let mirror_root = inst.mirror_root.as_deref();
@@ -193,15 +213,28 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     // An env dir is user-level config: one a cloned repo carries would run its hooks as the user's.
     // Also in a repo's subdirectory, where git reads the path from there; outside a repo it lists nothing.
     let rel = format!("{ENV_PREFIX}{}", inst.name);
-    let tracked = std::process::Command::new("git").arg("-C").arg(project).args(["ls-files", "--", &rel]).output();
-    if tracked.is_ok_and(|o| !o.stdout.is_empty()) {
-        bail!(
+    match std::process::Command::new("git").arg("-C").arg(project).args(["ls-files", "--", &rel]).output() {
+        Ok(o) if !o.stdout.is_empty() => bail!(
             "{} is committed in this repo — aello only uses env dirs it created, since their settings and hooks \
              run as yours. If the clone brought it, delete it: git rm -r {rel}. If it is your own env, untrack it \
              and keep its files: git rm -r --cached {rel}",
             env.display()
-        );
+        ),
+        Ok(o) if o.status.success() => {}
+        // git could not answer. In a work tree that is not "not committed": fail closed, because
+        // the env dir's settings and hooks run as the user's (missing git, dubious ownership, ...).
+        _ if in_git_work_tree(project) => bail!(
+            "could not check whether {} is committed in this repo — git could not answer. aello only uses env \
+             dirs it created, since their settings and hooks run as yours; run aello where git can read the \
+             repo, or delete the env dir if a clone brought it.",
+            env.display()
+        ),
+        _ => {}
     }
+
+    // A cloned repo can commit `<name>.HANDOFF.md` as a link out of the project: every role refuses
+    // it here, before a mirror, restore or hook could read through it.
+    refuse_link(&handoff_path(project, &inst.name))?;
 
     // A mirror with no env dir beside it is a fresh clone: seed from it first.
     // A standalone blueprint keeps no mirror, so a same-named one is not its to take.
@@ -277,7 +310,7 @@ pub fn place(project: &Path, inst: &Instance, persona: Option<&str>, role: Role,
     scaffold_project(project, role, fresh)?;
     // An in-project mirror goes with the role; an external one this project does not own is left alone.
     if mirrors || mirror_root.is_none() {
-        mirror(project, &env, inst, mirrors, mirror_root, false)?;
+        mirror(project, &env, inst, mirrors, mirror_root, false, true)?;
     }
     Ok(env)
 }
@@ -330,8 +363,10 @@ fn refuse_mirror_links(project: &Path, name: &str, root: Option<&str>) -> Result
         refuse_link(dir.parent().expect("claude-internal")).map_err(|e| {
             anyhow::anyhow!("{e}; to keep mirrors outside the project, use aello edit {name} --mirror-dir <git checkout>")
         })?;
-        refuse_link(&dir)?;
     }
+    // The mirror dir itself too when it is a `--mirror-dir` one: `<root>/<name>` is a folder of
+    // the mirror checkout, and a link there would write and prune another directory.
+    refuse_link(&dir)?;
     for f in ["memory", "skills", "commands", PERSONA_SNAPSHOT, MIRRORED_HANDOFF, MIRRORED_BLUEPRINT] {
         refuse_link(&dir.join(f))?;
     }
@@ -712,7 +747,10 @@ fn hook_version(text: &str, marker: &str) -> Option<u32> {
 /// One-way snapshot of the env into the tracked mirror. Skills are a pruning
 /// copy (they are generated); memory and commands are unions, because a note
 /// only in the mirror is another machine's work. A standalone blueprint keeps
-/// no mirror, so an in-project one left from a git role is removed.
+/// no mirror, so an in-project one left from a git role is removed. `had_state`
+/// is whether this env had a sync record before `/sync` adopted from the mirror:
+/// only then, with `drop_stale_handoff`, does an absent root note mean the
+/// mirror's resume note is stale and safe to drop.
 pub fn mirror(
     project: &Path,
     env: &Path,
@@ -720,6 +758,7 @@ pub fn mirror(
     track: bool,
     root: Option<&str>,
     drop_stale_handoff: bool,
+    had_state: bool,
 ) -> Result<()> {
     let name = inst.name.as_str();
     let dest = mirror_dir(project, name, root);
@@ -769,7 +808,7 @@ pub fn mirror(
     if handoff.exists() {
         std::fs::create_dir_all(&dest)?;
         std::fs::copy(&handoff, dest.join(MIRRORED_HANDOFF))?;
-    } else if drop_stale_handoff {
+    } else if drop_stale_handoff && had_state {
         remove_if_present(&dest.join(MIRRORED_HANDOFF))?;
     }
     save_mirror_state(env, &mirror_hashes(&dest)?)?;
@@ -869,25 +908,52 @@ pub fn adopt_mirror(project: &Path, env: &Path, name: &str, root: Option<&str>, 
     let mut files = Hashes::new();
     hash_tree(&src.join("memory"), "memory", &mut files)?;
     hash_tree(&src.join("commands"), "commands", &mut files)?;
+    // A skill is adoptable when it is the user's own (not one of the generated names) or a
+    // generated one the user kept with `.aello-keep`; a kept skill's whole text is its own.
+    let mut mirror_kept: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for entry in std::fs::read_dir(src.join("skills")).into_iter().flatten().flatten() {
         let skill = entry.file_name().to_string_lossy().into_owned();
         // A real folder only: a link would be read through, and its target's files taken as a skill.
         let real = entry.file_type().is_ok_and(|t| t.is_dir());
-        if real && (entry.path().join(KEEP_MARKER).exists() || !skills::generated(&skill)) {
+        let kept = real && entry.path().join(KEEP_MARKER).exists();
+        if kept {
+            mirror_kept.insert(name_key(&entry.file_name()));
+        }
+        if real && (kept || !skills::generated(&skill)) {
             let rel = format!("skills/{skill}");
             hash_tree(&entry.path(), &rel, &mut files)?;
         }
     }
+    // Which of this env's skills it keeps itself. Snapshotted before the copies below: taking the
+    // mirror's `.aello-keep` would otherwise make the marker appear for the skill's SKILL.md too.
+    let local_kept: std::collections::BTreeSet<String> = if first {
+        std::fs::read_dir(env.join("skills"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().join(KEEP_MARKER).exists())
+            .map(|e| name_key(&e.file_name()))
+            .collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
     for (rel, mirror_hash) in &files {
         let (sub, tail) = rel.split_once('/').expect("prefixed");
         let base = if sub == "memory" { memory_dir(env, project) } else { env.join(sub) };
         let dst = base.join(tail);
         let local = read_existing_bytes(&dst)?.map(|b| digest(&b));
         let mirror_moved = !first && state.get(rel) != Some(mirror_hash);
+        // On a launch with no sync record, a skill only the mirror holds is this env's to take:
+        // unlike memory, skills are pruned from the mirror, so skipping it would delete it there.
+        // A generated skill the mirror's desk kept is the user's text, so it wins over this env's
+        // generated default; if this env keeps it too both are user text, so it stays unsure below.
+        let first_skill = first && sub == "skills";
+        let skill_key = first_skill.then(|| name_key(std::ffi::OsStr::new(tail.split('/').next().unwrap_or(""))));
+        let mirror_keeps = skill_key.as_ref().is_some_and(|k| mirror_kept.contains(k) && !local_kept.contains(k));
         let take = match &local {
             Some(l) if l == mirror_hash => false,
-            None => mirror_moved,
-            Some(l) => mirror_moved && state.get(rel) == Some(l),
+            None => mirror_moved || first_skill,
+            Some(l) => (mirror_moved && state.get(rel) == Some(l)) || mirror_keeps,
         };
         if take {
             std::fs::create_dir_all(dst.parent().unwrap())?;
@@ -1096,6 +1162,17 @@ pub fn restore(project: &Path, env: &Path, name: &str, root: Option<&str>) -> Re
     })
 }
 
+/// A directory entry's identity for set membership: `Sync` and `sync` are one entry where the
+/// filesystem is case-insensitive (Windows and default macOS), and two on Linux.
+fn name_key(name: &std::ffi::OsStr) -> String {
+    let s = name.to_string_lossy();
+    if cfg!(any(windows, target_os = "macos")) {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
 /// Copy `src` into `dst` and prune what `src` no longer has. Symlinks and dirs
 /// marked `.aello-nomirror` are skipped. A missing `src` leaves `dst` alone — a
 /// wrongly derived source path must not read as "delete everything".
@@ -1112,7 +1189,7 @@ fn copy_pruning(src: &Path, dst: &Path) -> Result<()> {
         if ft.is_symlink() || (ft.is_dir() && from.join(NO_MIRROR).exists()) {
             continue;
         }
-        keep.insert(entry.file_name());
+        keep.insert(name_key(&entry.file_name()));
         let to = dst.join(entry.file_name());
         if ft.is_dir() {
             copy_pruning(&from, &to)?;
@@ -1122,7 +1199,7 @@ fn copy_pruning(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     for entry in std::fs::read_dir(dst)?.flatten() {
-        if !keep.contains(&entry.file_name()) {
+        if !keep.contains(&name_key(&entry.file_name())) {
             let p = entry.path();
             if p.is_dir() {
                 std::fs::remove_dir_all(&p)?;
@@ -1147,7 +1224,7 @@ pub fn merge(src: &Path, dst: &Path) -> Result<Vec<String>> {
         if ft.is_symlink() {
             continue;
         }
-        seen.insert(entry.file_name());
+        seen.insert(name_key(&entry.file_name()));
         let to = dst.join(entry.file_name());
         if ft.is_dir() {
             merge(&entry.path(), &to)?;
@@ -1158,7 +1235,7 @@ pub fn merge(src: &Path, dst: &Path) -> Result<Vec<String>> {
     }
     let mut extra: Vec<String> = std::fs::read_dir(dst)?
         .flatten()
-        .filter(|e| !seen.contains(&e.file_name()))
+        .filter(|e| !seen.contains(&name_key(&e.file_name())))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     extra.sort();
@@ -1172,12 +1249,30 @@ pub fn rename_placed(project: &Path, old: &str, new: &str) -> Result<bool> {
     if !old_env.exists() {
         return Ok(false);
     }
-    let old_mirror = project.join("claude-internal").join(old);
-    let new_mirror = project.join("claude-internal").join(new);
+    let claude_internal = project.join("claude-internal");
+    let old_mirror = claude_internal.join(old);
+    let new_mirror = claude_internal.join(new);
+    // A linked claude-internal (or old mirror) is another directory's: never rename into or out of it.
+    refuse_link(&claude_internal)?;
+    refuse_link(&old_mirror)?;
     // A case-only rename sees itself as the obstruction on case-insensitive FSes.
     let case_flip = old.eq_ignore_ascii_case(new);
     if !case_flip && (new_env.exists() || (old_mirror.exists() && new_mirror.exists())) {
         bail!("a '{new}' env or mirror already exists here — cannot rename");
+    }
+    // Refuse before moving anything when an old root note/inbox would collide with an existing
+    // new-name one: silently leaving the old file behind would lose a resume note or an inbox.
+    let same_file = |a: &Path, b: &Path| a.canonicalize().ok().zip(b.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+    for suffix in ["HANDOFF.md", "NOTE.md"] {
+        let (from, to) = (project.join(format!("{old}.{suffix}")), project.join(format!("{new}.{suffix}")));
+        // A case-only rename on a case-insensitive filesystem sees one file under two spellings.
+        if from.exists() && to.exists() && !(case_flip && same_file(&from, &to)) {
+            bail!(
+                "cannot rename '{old}' to '{new}': {} already exists and {} would be left behind — move or delete one first",
+                to.file_name().unwrap_or_default().to_string_lossy(),
+                from.file_name().unwrap_or_default().to_string_lossy()
+            );
+        }
     }
     rename_dir(&old_env, &new_env, case_flip).context("could not move the env dir")?;
     if old_mirror.exists() {
@@ -1278,7 +1373,7 @@ mod tests {
         std::fs::write(&bp, &theirs).unwrap();
         place(project, &inst("w"), None, Role::Contributor, None, &[]).unwrap();
         assert_eq!(std::fs::read_to_string(&bp).unwrap(), theirs);
-        mirror(project, &env, &inst("w"), true, None, true).unwrap();
+        mirror(project, &env, &inst("w"), true, None, true, true).unwrap();
         assert!(std::fs::read_to_string(&bp).unwrap().contains("opus"));
     }
 
@@ -1828,7 +1923,7 @@ mod tests {
         std::fs::write(memory.join("shared.md"), "v1").unwrap();
         let sync = || {
             adopt_mirror(project, &env, "dev", None, false).unwrap();
-            mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+            mirror(project, &env, &inst("dev"), true, None, true, true).unwrap();
         };
         sync();
         // The other desk's push, as `git pull --rebase` leaves it in the working tree.
@@ -1859,7 +1954,7 @@ mod tests {
         // /handoff and /sync here, then the commit that /sync makes.
         let handoff_and_sync = |text: &str| {
             std::fs::write(&root, text).unwrap();
-            mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+            mirror(project, &env, &inst("dev"), true, None, true, true).unwrap();
             commit();
         };
         let _ = &git;
@@ -1900,7 +1995,7 @@ mod tests {
         let launch = || place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
         let handoff_and_sync = |text: &str| {
             std::fs::write(&root, text).unwrap();
-            mirror(project, &env, &inst("dev"), true, None, true).unwrap();
+            mirror(project, &env, &inst("dev"), true, None, true, true).unwrap();
             commit();
         };
         commit();
@@ -2494,7 +2589,7 @@ mod tests {
         std::fs::write(dir.path().join("work/dev/src/main.rs"), "fn main() {}").unwrap();
         std::fs::create_dir_all(&project).unwrap();
         std::os::unix::fs::symlink("../work", project.join("claude-internal")).unwrap();
-        mirror(&project, &env_dir(&project, "dev"), &inst("dev"), false, None, false).unwrap();
+        mirror(&project, &env_dir(&project, "dev"), &inst("dev"), false, None, false, false).unwrap();
         assert!(dir.path().join("work/dev/src/main.rs").exists());
     }
 
@@ -2986,5 +3081,209 @@ mod tests {
     #[test]
     fn encodes_like_claude_code() {
         assert_eq!(encode_project_path(Path::new("/home/user/my_proj.x")), "-home-user-my-proj-x");
+    }
+
+    #[test]
+    fn has_mirror_state_follows_the_state_file() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!has_mirror_state(dir.path()));
+        std::fs::write(dir.path().join(MIRROR_STATE), "{}").unwrap();
+        assert!(has_mirror_state(dir.path()));
+    }
+
+    /// A `/sync` in an env with no sync record leaves the pulled resume note in the mirror: the
+    /// launch would not take it either, and dropping it would lose another desk's note. It still
+    /// records this desk's blueprint. With a record, the rootless sync drops the stale note.
+    #[test]
+    fn a_sync_with_no_record_keeps_the_mirrors_resume_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let mirrored = project.join("claude-internal/dev/handoff.md");
+        let root = handoff_path(project, "dev");
+        std::fs::write(&mirrored, "FROM OTHER DESK").unwrap();
+        std::fs::remove_file(env.join(MIRROR_STATE)).unwrap();
+        std::fs::write(project.join("claude-internal/dev/blueprint.toml"), "model = \"sonnet\"\n").unwrap();
+
+        // /sync's `aello mirror`: drop is true, but before adopting this env had no state.
+        mirror(project, &env, &inst("dev"), true, None, true, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&mirrored).unwrap(), "FROM OTHER DESK");
+        assert!(!root.exists());
+        assert!(
+            std::fs::read_to_string(project.join("claude-internal/dev/blueprint.toml")).unwrap().contains("opus"),
+            "drop still writes this desk's blueprint"
+        );
+
+        // With a record (had_state true), the rootless sync drops the stale mirror note as before.
+        mirror(project, &env, &inst("dev"), true, None, true, true).unwrap();
+        assert!(!mirrored.exists());
+    }
+
+    /// A launch with no sync record takes an adoptable skill the mirror alone holds (the user's
+    /// own, or a generated one the other desk kept) instead of letting mirror() prune it there.
+    #[test]
+    fn a_no_state_launch_adopts_and_keeps_the_mirrors_own_skills() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let m = project.join("claude-internal/dev/skills");
+        std::fs::create_dir_all(m.join("deploy-check")).unwrap();
+        std::fs::write(m.join("deploy-check/SKILL.md"), "their skill").unwrap();
+        std::fs::create_dir_all(m.join("sync")).unwrap();
+        std::fs::write(m.join("sync").join(KEEP_MARKER), "").unwrap();
+        std::fs::write(m.join("sync/SKILL.md"), "their kept sync").unwrap();
+        std::fs::remove_file(env.join(MIRROR_STATE)).unwrap();
+
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(env.join("skills/deploy-check/SKILL.md")).unwrap(), "their skill");
+        assert_eq!(std::fs::read_to_string(m.join("deploy-check/SKILL.md")).unwrap(), "their skill");
+        assert_eq!(std::fs::read_to_string(env.join("skills/sync/SKILL.md")).unwrap(), "their kept sync");
+        assert!(env.join("skills/sync").join(KEEP_MARKER).exists());
+        assert_eq!(std::fs::read_to_string(m.join("sync/SKILL.md")).unwrap(), "their kept sync");
+    }
+
+    /// The committed-env refusal must not fail open when git cannot answer while the project is in
+    /// a work tree: an unreadable `.git` is still a repo, and a committed env would be run.
+    #[test]
+    fn place_refuses_when_a_work_tree_cannot_be_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        std::fs::create_dir(project.join(".git")).unwrap(); // not a readable repo: git ls-files fails
+        std::fs::create_dir_all(project.join(".claude-env-x")).unwrap();
+        let err = place(project, &inst("x"), None, Role::Contributor, None, &[]).unwrap_err();
+        let said = format!("{err:#}");
+        assert!(said.contains("could not check whether") && said.contains(".claude-env-x"), "{said}");
+        assert!(!project.join(".claude-env-x/settings.json").exists(), "the refused env dir must not be written");
+    }
+
+    /// A `<name>.HANDOFF.md` that is a link out of the project is refused for every role, not only
+    /// one that keeps a mirror: SessionStart would otherwise read the target into the session.
+    #[cfg(unix)]
+    #[test]
+    fn a_standalone_env_refuses_a_symlinked_handoff() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, outside) = (dir.path().join("p"), dir.path().join("outside.txt"));
+        std::fs::create_dir(&project).unwrap();
+        std::fs::write(&outside, "mine").unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("x.HANDOFF.md")).unwrap();
+        let err = place(&project, &inst("x"), None, Role::Standalone, None, &[]).unwrap_err();
+        assert!(format!("{err:#}").contains("is a symlink"), "{err:#}");
+        assert_eq!(std::fs::read_to_string(&outside).unwrap(), "mine");
+        assert!(!env_dir(&project, "x").exists());
+    }
+
+    /// A `--mirror-dir` mirror directory that is a link is refused before anything is read or written.
+    #[cfg(unix)]
+    #[test]
+    fn an_external_mirror_refuses_a_linked_mirror_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, root, victim) = (dir.path().join("p"), dir.path().join("root"), dir.path().join("victim"));
+        std::fs::create_dir(&project).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(victim.join("memory")).unwrap();
+        std::fs::write(victim.join("memory/keep.md"), "keep").unwrap();
+        std::os::unix::fs::symlink(&victim, root.join("dev")).unwrap();
+        let mut with_root = inst("dev");
+        with_root.mirror_root = Some(root.to_string_lossy().into_owned());
+        let root_str = root.to_string_lossy().into_owned();
+        let env = env_dir(&project, "dev");
+        let err = mirror(&project, &env, &with_root, true, Some(root_str.as_str()), false, false).unwrap_err();
+        assert!(format!("{err:#}").contains("is a symlink"), "{err:#}");
+        assert_eq!(std::fs::read_to_string(victim.join("memory/keep.md")).unwrap(), "keep");
+        assert!(
+            !victim.join("skills").exists() && !victim.join("blueprint.toml").exists() && !victim.join("memory/MEMORY.md").exists(),
+            "nothing may be written through the linked mirror dir"
+        );
+    }
+
+    /// `aello edit --rename` must not move a mirror through a linked `claude-internal`, nor a
+    /// linked mirror dir: no directory outside the project is renamed.
+    #[cfg(unix)]
+    #[test]
+    fn rename_refuses_a_linked_claude_internal_or_mirror() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, work, victim) = (dir.path().join("p"), dir.path().join("work"), dir.path().join("victim"));
+        std::fs::create_dir_all(work.join("dev/memory")).unwrap();
+        std::fs::write(work.join("dev/memory/x.md"), "theirs").unwrap();
+        std::fs::create_dir_all(victim.join("dev")).unwrap();
+        std::fs::create_dir_all(project.join(".claude-env-dev")).unwrap();
+        std::os::unix::fs::symlink(&work, project.join("claude-internal")).unwrap();
+        let err = rename_placed(&project, "dev", "dev2").unwrap_err();
+        assert!(format!("{err:#}").contains("is a symlink"), "{err:#}");
+        assert!(work.join("dev/memory/x.md").is_file() && !work.join("dev2").exists());
+        assert!(project.join(".claude-env-dev").is_dir() && !project.join(".claude-env-dev2").exists());
+
+        // A linked mirror dir inside a real claude-internal is refused too.
+        std::fs::remove_file(project.join("claude-internal")).unwrap();
+        std::fs::create_dir(project.join("claude-internal")).unwrap();
+        std::os::unix::fs::symlink(victim.join("dev"), project.join("claude-internal/dev")).unwrap();
+        let err = rename_placed(&project, "dev", "dev2").unwrap_err();
+        assert!(format!("{err:#}").contains("is a symlink"), "{err:#}");
+        assert!(victim.join("dev").is_dir() && !victim.join("dev2").exists());
+        assert!(project.join(".claude-env-dev").is_dir());
+    }
+
+    /// A rename that would leave an old root note/inbox behind because the new name has one is
+    /// refused before anything moves; with no collision both notes move.
+    #[test]
+    fn rename_refuses_when_a_root_note_would_be_left_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path();
+        place(project, &inst("a"), None, Role::Local, None, &[]).unwrap();
+        std::fs::write(project.join("a.HANDOFF.md"), "old handoff").unwrap();
+        std::fs::write(project.join("a.NOTE.md"), "old inbox").unwrap();
+        std::fs::write(project.join("b.HANDOFF.md"), "other name's handoff").unwrap();
+        let err = rename_placed(project, "a", "b").unwrap_err();
+        assert!(format!("{err:#}").contains("b.HANDOFF.md"), "{err:#}");
+        assert!(project.join(".claude-env-a").is_dir() && project.join("claude-internal/a").is_dir());
+        assert!(!project.join(".claude-env-b").exists());
+        assert_eq!(std::fs::read_to_string(project.join("a.HANDOFF.md")).unwrap(), "old handoff");
+        assert_eq!(std::fs::read_to_string(project.join("b.HANDOFF.md")).unwrap(), "other name's handoff");
+
+        // The inbox name collides too, and is refused before any rename.
+        std::fs::remove_file(project.join("b.HANDOFF.md")).unwrap();
+        std::fs::write(project.join("b.NOTE.md"), "other name's inbox").unwrap();
+        let err = rename_placed(project, "a", "b").unwrap_err();
+        assert!(format!("{err:#}").contains("b.NOTE.md"), "{err:#}");
+        assert!(project.join(".claude-env-a").is_dir());
+        assert_eq!(std::fs::read_to_string(project.join("a.NOTE.md")).unwrap(), "old inbox");
+
+        // With neither collision the rename goes through and moves both notes.
+        std::fs::remove_file(project.join("b.NOTE.md")).unwrap();
+        assert!(rename_placed(project, "a", "b").unwrap());
+        assert_eq!(std::fs::read_to_string(project.join("b.HANDOFF.md")).unwrap(), "old handoff");
+        assert_eq!(std::fs::read_to_string(project.join("b.NOTE.md")).unwrap(), "old inbox");
+        assert!(!project.join("a.HANDOFF.md").exists());
+    }
+
+    /// On a case-insensitive filesystem `deploy` and `Deploy` are one name: the mirror's own skill
+    /// must survive the prune, and a memory note spelled with another case is not a mirror-only name.
+    #[test]
+    fn case_only_names_are_one_entry_for_copy_pruning_and_merge() {
+        let dir = tempfile::tempdir().unwrap();
+        let probe = dir.path().join("case-probe");
+        std::fs::write(&probe, "").unwrap();
+        let insensitive = dir.path().join("CASE-PROBE").exists();
+        let _ = std::fs::remove_file(&probe);
+        if !insensitive {
+            return; // a case-sensitive filesystem keeps two real entries; nothing to fold
+        }
+        let project = dir.path();
+        let env = place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        let m = project.join("claude-internal/dev");
+        std::fs::create_dir_all(env.join("skills/deploy")).unwrap();
+        std::fs::write(env.join("skills/deploy/SKILL.md"), "mine").unwrap();
+        std::fs::create_dir_all(m.join("skills/Deploy")).unwrap();
+        std::fs::write(m.join("skills/Deploy/SKILL.md"), "mine").unwrap();
+        place(project, &inst("dev"), None, Role::Local, None, &[]).unwrap();
+        assert!(m.join("skills/Deploy/SKILL.md").is_file(), "the mirror's own skill was pruned");
+        assert!(env.join("skills/deploy/SKILL.md").is_file());
+
+        let (src, dst) = (project.join("src-mem"), project.join("dst-mem"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(src.join("Note.md"), "same").unwrap();
+        std::fs::write(dst.join("note.md"), "same").unwrap();
+        assert!(merge(&src, &dst).unwrap().is_empty(), "a case-only name was reported as mirror-only");
     }
 }

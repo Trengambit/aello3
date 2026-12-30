@@ -28,16 +28,18 @@ what the first run scaffolds into the project:
 | role | scaffolds when absent | `/sync` |
 |---|---|---|
 | maintainer | `CHANGELOG.md`, `CLAUDE.md`, `README.md`, `docs/`, `VERSION`, the version and CI workflows, `.github/renovate.json`, `.githooks/pre-commit`, `.githooks/pre-push`, `.gitattributes` | memory, all docs against a checklist (plus any doc CLAUDE.md names as the maintainer's), mirror, commit, push (the first sync creates the GitHub repo, private, when there is no `origin`), deploy per `## Deploy` in CLAUDE.md |
-| contributor | `CHANGELOG.md`, `.githooks/pre-commit`, `.githooks/pre-push`, `.gitattributes`, and only when the project has an `origin` the GitHub files (`VERSION`, the workflows, `.github/renovate.json`) | memory, CHANGELOG, mirror, commit, push; without an `origin` it commits and reports local only |
+| contributor | `CHANGELOG.md`; when there is a `.git`: `.githooks/pre-commit`, `.githooks/pre-push`, `.gitattributes`; only when the project has an `origin`: the GitHub files (`VERSION`, the workflows, `.github/renovate.json`) | memory; `CHANGELOG` in the docs step; mirror; sensitive-content check; commit, push; without an `origin` it commits and reports local only |
 | local | `CHANGELOG.md`, `CLAUDE.md`, `README.md`, `docs/`, and `.githooks/pre-commit`, `pre-push` and `.gitattributes` when there is a `.git` | memory, all docs against a checklist (plus any doc CLAUDE.md names as the maintainer's), mirror, commit (no push; skipped without a `.git`), deploy per `## Deploy` in CLAUDE.md |
 | standalone | only the `.gitignore` lines every role gets | none |
 
 ## Placing them
 
-The project must already be a git repo: aello never runs `git init`, and it
-seeds the git hooks only when `.git` exists. Run in a subdirectory of a repo,
-it seeds neither the git hooks nor `.github/`, which git and GitHub read only
-at the root, and says so. For a brand-new project,
+For a role that syncs, make the project a git repo first: aello never runs
+`git init`, and it seeds the git hooks only when `.git` exists. (A standalone
+env needs no git; a local env's `/sync` skips the commit without it. Inside a
+git repo, `aello run` needs git to check that the env dir is not committed.)
+Run in a subdirectory of a repo, it seeds neither the git hooks nor `.github/`,
+which git and GitHub read only at the root, and says so. For a brand-new project,
 `git init` first; the maintainer's first `/sync` then commits every project
 file and, when there is no `origin`, creates the GitHub repo private with
 `gh repo create` and pushes, all in that one run (`gh` must be logged in; the
@@ -120,7 +122,7 @@ In each pane, when you stop:
 
 `/handoff` writes `<name>.HANDOFF.md` at the project root: goal, what was done
 and the commit subjects, what is next, what waits on you, gotchas. A hook
-checks it stays under 400 words, has the Goal, Done this session and Next
+checks it stays at 400 words or fewer, has the Goal, Done this session and Next
 sections, and names no commit shas (subjects instead). The next fresh
 `aello run <name>` in this project boots with the note and deletes the file
 (a headless `aello run <name> -p ...` leaves it for the next interactive one).
@@ -133,8 +135,9 @@ about to be staged for keys and logins, stages by explicit path, commits with
 an `Env: coder` trailer, rebases, pushes (creating the private repo first when
 there is no `origin`), then deploys what `## Deploy` in CLAUDE.md says; a
 Deploy section that says nothing is live yet ends the sync as `not live`. For
-the contributor it is CHANGELOG only, and no deploy; without an `origin` it
-commits and reports local only. For local it is the maintainer's list without
+the contributor the docs step is CHANGELOG only, and there is no deploy; it
+still mirrors, checks and commits, and without an `origin` it reports local
+only. For local it is the maintainer's list without
 the rebase and push: the commit stays in the repo, and without a `.git` it is
 skipped. A standalone env has no `/sync`.
 
@@ -157,8 +160,9 @@ aello pull
 
 `aello pull` runs `git pull --ff-only`, then for every `claude-internal/<name>/`
 with a `blueprint.toml` creates the blueprint this desk lacks and places its
-env, seeded from the mirror: skills marked kept, memory, commands, persona and
-the handoff. `aello run coder` there boots with yesterday's resume note.
+env, seeded from the mirror: its skills, memory, commands, persona and the
+handoff. The generated skills are then rewritten unless `.aello-keep` marks
+them kept. `aello run coder` there boots with yesterday's resume note.
 A repo's `claude-internal/`, `*.NOTE.md` and `*.HANDOFF.md` become
 instructions to an agent running with permissions bypassed, so pull and run
 only in repos you trust.
@@ -176,8 +180,8 @@ same way before it writes, so a pull in an open session is not written over. A n
 both desks is kept and named, and the session is told what arrived. Memory
 and your own skills are a union: a note deleted on one desk comes back from a
 desk that still has it, so delete it on each. `aello restore coder` takes
-everything regardless, the resume note included, except a differing persona,
-which it reports. The kept note is mirrored out by that same launch,
+everything the mirror holds — the resume note included when there is one —
+except a differing persona, which it reports. The kept note is mirrored out by that same launch,
 so the other desk's version is then the committed one: `git diff` on the file
 in the mirror shows both, and `git checkout` of it followed by `aello restore
 coder` takes theirs.
@@ -226,8 +230,9 @@ under `## from <env>@<machine>`, which is also where the answer goes.
   older than 90 days, after showing how much that is.
 - **Change a blueprint**: `aello edit reviewer --role maintainer --effort max`.
   It applies on the next run. `--rename` moves the env dir, mirror and notes in
-  every project on this machine that holds its env dir, and names any it could
-  not reach. On another desk,
+  every project the placement registry knows that holds its env dir (or that a
+  home search finds when the registry knows none), and names any it could not
+  reach. On another desk,
   `git pull`, then the same `aello edit <old> --rename <new>`.
 - **Keep your own skill edit**: put an empty `.aello-keep` beside its
   `SKILL.md`; aello then leaves that skill alone.

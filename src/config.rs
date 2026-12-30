@@ -440,8 +440,10 @@ pub fn set_key(cfg: &Config, key: &str, value: Option<&str>) -> Result<Config> {
             t.insert(leaf.into(), absolute_path(v)?.into());
         }
         Some(v) if v.trim().is_empty() => {
-            // A key that does not exist says so first.
-            set_key(cfg, key, Some("x"))?;
+            // A key that does not exist says so first. The probe has to be a value the key's type
+            // accepts: `plan` is an enum and would reject the `x` that string keys take.
+            let probe = if key == "plan" { "unknown" } else { "x" };
+            set_key(cfg, key, Some(probe))?;
             bail!("`{key}` needs a value; `aello config --unset {key}` removes it")
         }
         Some(v) => {

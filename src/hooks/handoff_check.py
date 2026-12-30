@@ -14,8 +14,10 @@ except Exception:
 path = ((data.get("tool_input") or {}).get("file_path") or "")
 if not path.endswith(".HANDOFF.md"):
     sys.exit(0)
+if os.path.islink(path):
+    sys.exit(0)  # a linked resume note is not ours to read or judge
 try:
-    with open(path, encoding="utf-8") as f:
+    with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()
 except OSError:
     sys.exit(0)

@@ -170,7 +170,7 @@ fn replace_binary(exe: &Path, buf: &[u8]) -> Result<()> {
             let _ = std::fs::remove_file(&tmp);
             return Err(e).context("could not move the new binary into place");
         }
-        return Ok(());
+        Ok(())
     }
     #[cfg(not(windows))]
     {

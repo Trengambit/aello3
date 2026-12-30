@@ -1,7 +1,7 @@
 use anyhow::{bail, Context, Result};
 use clap::{CommandFactory, Parser, Subcommand};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 mod archive;
 mod config;
@@ -211,7 +211,10 @@ fn dispatch(cmd: Cmd) -> Result<()> {
         Cmd::Run { name, resume, prompt, extra } => {
             // `aello run --resume coder`: clap hands the next word to --resume. A blueprint's name there is the name.
             let (name, resume) = match (name, resume) {
-                (None, Some(word)) if !word.is_empty() && config::load()?.find(&word).is_some() => (Some(word), Some(String::new())),
+                (None, Some(word)) if !word.is_empty() => match config::load()?.find_name_conflict(&word) {
+                    Some(found) => (Some(found.to_string()), Some(String::new())),
+                    None => (None, Some(word)),
+                },
                 other => other,
             };
             let resume = match resume.as_deref() {
@@ -339,6 +342,9 @@ fn edit(
 ) -> Result<()> {
     let mut cfg = config::load()?;
     blueprint(&cfg, name)?;
+    // `--mirror-dir` may change in the same edit as `--rename`; the old root is
+    // where the mirror to move still lives.
+    let old_mirror_root = cfg.find(name).and_then(|b| b.mirror_root.clone());
     if let Some(new) = &rename {
         config::validate_name(new)?;
         if new == name {
@@ -389,6 +395,33 @@ fn edit(
     if !changed {
         bail!("nothing to change — pass --rename, --model, --claude-md, --role, --effort or --mirror-dir");
     }
+    // Refuse the whole rename before config.toml is touched when a present env cannot be moved:
+    // a linked claude-internal, or an old root note/inbox whose new-name file already exists.
+    // (Projects that are away or already lack their env are still named by rename_everywhere.)
+    if let Some(new) = &rename {
+        let cwd = std::env::current_dir()?;
+        for project in notes::placements(name, &cwd) {
+            let claude_internal = project.join("claude-internal");
+            if place::is_link(&claude_internal) || place::is_link(&claude_internal.join(name)) {
+                let linked = if place::is_link(&claude_internal) { claude_internal.clone() } else { claude_internal.join(name) };
+                bail!(
+                    "cannot rename '{name}' to '{new}': {} is a symlink — remove it first",
+                    linked.display()
+                );
+            }
+            for suffix in ["HANDOFF.md", "NOTE.md"] {
+                let (from, to) = (project.join(format!("{name}.{suffix}")), project.join(format!("{new}.{suffix}")));
+                let same_file = from.canonicalize().ok().zip(to.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+                if from.exists() && to.exists() && !same_file {
+                    bail!(
+                        "cannot rename '{name}' to '{new}': {} already exists in {} — move or delete one first",
+                        to.file_name().unwrap_or_default().to_string_lossy(),
+                        project.display()
+                    );
+                }
+            }
+        }
+    }
     // rename_everywhere would leave it there, and the next run would adopt it as this env's.
     // With an env on this machine and no mirror under the old name, another desk's rename already
     // moved it: that one is this env's. A blueprint that never ran here has no mirror there either.
@@ -402,22 +435,27 @@ fn edit(
     let (new_name, mirror_root) = (bp.name.clone(), bp.mirror_root.clone());
     config::save(&cfg)?;
     if rename.is_some() {
-        rename_everywhere(name, &new_name, mirror_root.as_deref())?;
+        rename_everywhere(name, &new_name)?;
+    }
+    if rename.is_some() || old_mirror_root != mirror_root {
+        let cwd = std::env::current_dir()?;
+        relocate_mirror(name, &new_name, old_mirror_root.as_deref(), mirror_root.as_deref(), &cwd)?;
+        update_instance_mirror_roots(&new_name, &cwd, mirror_root.as_deref())?;
     }
     println!("Updated '{new_name}'. Applies on the next `aello run {new_name}`.");
     Ok(())
 }
 
 /// Move the env dir, in-project mirror and root notes in every project the
-/// registry knows, plus the external mirror. A project that cannot be moved is
-/// named so the user can move it by hand; the config already carries the new name.
-fn rename_everywhere(old: &str, new: &str, mirror_root: Option<&str>) -> Result<()> {
+/// registry knows. A project that cannot be moved is named so the user can move
+/// it by hand; the config already carries the new name.
+fn rename_everywhere(old: &str, new: &str) -> Result<()> {
     let here = std::env::current_dir()?;
     // Asked first: after the loop below, no project holds an env dir under the old name.
     let away = notes::former_placements(old);
     for project in notes::placements(old, &here) {
         match place::rename_placed(&project, old, new) {
-            Ok(true) => println!("Moved the env dir and mirror in {} to '{new}'.", project.display()),
+            Ok(true) => println!("Moved the env dir (and any in-project mirror) in {} to '{new}'.", project.display()),
             Ok(false) => {}
             Err(e) => eprintln!(
                 "warning: {}: {e:#} — move {} to {} by hand",
@@ -436,11 +474,88 @@ fn rename_everywhere(old: &str, new: &str, mirror_root: Option<&str>) -> Result<
         );
     }
     notes::rename_placements(old, new);
-    if let Some(root) = mirror_root {
-        let (from, to) = (place::mirror_dir(&here, old, Some(root)), place::mirror_dir(&here, new, Some(root)));
-        if from.exists() && !to.exists() {
-            std::fs::rename(&from, &to).with_context(|| format!("could not move the mirror {}", from.display()))?;
-            println!("Moved the mirror in {root} to '{new}'.");
+    Ok(())
+}
+
+/// The project that owns the single external mirror: the first placement the
+/// registry knows, or the current project when it is the only one.
+fn mirror_owner(name: &str, here: &Path) -> Option<PathBuf> {
+    notes::first_placement(name).or_else(|| place::env_dir(here, name).is_dir().then(|| here.to_path_buf()))
+}
+
+/// Move the mirror when a blueprint is renamed, or its `--mirror-dir` changes.
+/// In-project mirrors follow `aello rename_placed`; this covers the external
+/// cases, including a move to or from a project's own mirror.
+fn relocate_mirror(old_name: &str, new_name: &str, old_root: Option<&str>, new_root: Option<&str>, here: &Path) -> Result<()> {
+    if old_root == new_root && old_name == new_name {
+        return Ok(());
+    }
+    let search = if old_name == new_name { old_name } else { new_name };
+    let owner = mirror_owner(new_name, here);
+    let (src, dst) = match (old_root, new_root) {
+        (None, None) => return Ok(()), // rename_placed moved each in-project mirror with its env
+        (Some(o), Some(n)) => (place::mirror_dir(here, old_name, Some(o)), place::mirror_dir(here, new_name, Some(n))),
+        (Some(o), None) => {
+            let Some(owner) = owner else {
+                let src = place::mirror_dir(here, old_name, Some(o));
+                if src.exists() {
+                    eprintln!("note: left the mirror at {} — no project holds '{new_name}' yet", src.display());
+                }
+                return Ok(());
+            };
+            (place::mirror_dir(here, old_name, Some(o)), place::mirror_dir(&owner, new_name, None))
+        }
+        (None, Some(n)) => {
+            // rename_placed has already given each in-project mirror its new name.
+            let found = notes::placements(new_name, here).into_iter().find(|p| place::mirror_dir(p, search, None).exists());
+            let Some(owner) = found.or(owner) else { return Ok(()) };
+            (place::mirror_dir(&owner, search, None), place::mirror_dir(here, new_name, Some(n)))
+        }
+    };
+    if src == dst || !src.exists() {
+        return Ok(());
+    }
+    // A link at a project's claude-internal would make this move another tree's dir.
+    if old_root.is_none() && src.parent().is_some_and(place::is_link) {
+        bail!("{} is a symlink — aello does not move a mirror through it; remove it first", src.parent().unwrap_or(&src).display());
+    }
+    if new_root.is_none() && dst.parent().is_some_and(place::is_link) {
+        bail!("{} is a symlink — aello does not move a mirror through it; remove it first", dst.parent().unwrap_or(&dst).display());
+    }
+    if dst.exists() {
+        // Case-only rename: on Windows and macOS both paths are the same directory.
+        let same = src.canonicalize().ok().zip(dst.canonicalize().ok()).is_some_and(|(a, b)| a == b);
+        if !same {
+            eprintln!("note: left the mirror at {} — {} already exists", src.display(), dst.display());
+            return Ok(());
+        }
+        let tmp = src.with_file_name(format!(".aello-rename-{}", std::process::id()));
+        std::fs::rename(&src, &tmp).with_context(|| format!("could not move the mirror {}", src.display()))?;
+        if let Err(e) = std::fs::rename(&tmp, &dst) {
+            let _ = std::fs::rename(&tmp, &src);
+            return Err(e).with_context(|| format!("could not move the mirror to {}", dst.display()));
+        }
+    } else {
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent).with_context(|| format!("could not create {}", parent.display()))?;
+        }
+        std::fs::rename(&src, &dst).with_context(|| format!("could not move the mirror {} to {}", src.display(), dst.display()))?;
+    }
+    println!("Moved the mirror from {} to {}.", src.display(), dst.display());
+    Ok(())
+}
+
+/// A moved env's `.aello.toml` keeps the root its placement was created with.
+fn update_instance_mirror_roots(name: &str, here: &Path, root: Option<&str>) -> Result<()> {
+    for project in notes::placements(name, here) {
+        let env = place::env_dir(&project, name);
+        if let Some(mut inst) = place::load_instance(&env) {
+            let want = root.map(str::to_string);
+            if inst.mirror_root != want {
+                inst.mirror_root = want;
+                std::fs::write(env.join(".aello.toml"), toml::to_string_pretty(&inst)?)
+                    .with_context(|| format!("could not update {}", env.join(".aello.toml").display()))?;
+            }
         }
     }
     Ok(())
@@ -458,6 +573,20 @@ fn remove(name: &str, yes: bool, purge: bool) -> Result<()> {
         println!("Cancelled.");
         return Ok(());
     }
+    // Delete first, then commit the removal to config.toml. A file held open in a
+    // live env (the ordinary failure on Windows) used to leave the blueprint gone
+    // and the env stranded, with no way to retry the purge.
+    for d in dirs.iter().filter(|d| d.exists()) {
+        // Behind a linked claude-internal the mirror is another dir's.
+        if d.parent().is_some_and(place::is_link) {
+            println!("Left {} (claude-internal is a symlink; delete it by hand)", d.display());
+        } else if purge {
+            std::fs::remove_dir_all(d).with_context(|| format!("could not delete {}", d.display()))?;
+            println!("Deleted {}", d.display());
+        } else {
+            println!("Left {} (--purge deletes it)", d.display());
+        }
+    }
     let mut cfg = config::load()?;
     cfg.blueprints.retain(|b| b.name != name);
     config::save(&cfg)?;
@@ -467,17 +596,6 @@ fn remove(name: &str, yes: bool, purge: bool) -> Result<()> {
     println!("Removed '{name}'.");
     for p in &elsewhere {
         println!("Left {} (delete it by hand)", place::env_dir(p, &bp.name).display());
-    }
-    for d in dirs.iter().filter(|d| d.exists()) {
-        // Behind a linked claude-internal the mirror is another dir's.
-        if d.parent().is_some_and(place::is_link) {
-            println!("Left {} (claude-internal is a symlink; delete it by hand)", d.display());
-        } else if purge {
-            std::fs::remove_dir_all(d)?;
-            println!("Deleted {}", d.display());
-        } else {
-            println!("Left {} (--purge deletes it)", d.display());
-        }
     }
     if let Some(root) = &bp.mirror_root {
         let m = place::mirror_dir(&project, &bp.name, Some(root));
@@ -493,12 +611,13 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
     let mut cfg = config::load()?;
     let bp = blueprint(&cfg, name)?;
     let project = std::env::current_dir()?;
+    let headless = launch::headless(prompt, extra);
     // Home is no project, and a CLAUDE.md there loads in every env below it.
     let home = config::home_dir().and_then(|h| h.canonicalize().ok());
     if bp.role != Role::Standalone && !place::env_dir(&project, &bp.name).exists() && project.canonicalize().ok() == home && home.is_some() {
         bail!(
-            "not placing '{name}' in your home dir: its role ({}) scaffolds a project (CLAUDE.md, README, docs/). \
-             cd into a project and run it there; a standalone blueprint may run here",
+            "not placing '{name}' in your home dir: only a standalone blueprint may run there. \
+             A {} blueprint scaffolds project files and keeps a mirror — cd into a project and run it there",
             bp.role.as_str()
         );
     }
@@ -514,14 +633,14 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
         place::mark_onboarded(&env)?;
         use std::io::IsTerminal;
         // A headless run's stdout is Claude's: the question waits for an interactive one.
-        if cfg.plan.is_none() && prompt.is_none() && std::io::stdin().is_terminal() {
+        if cfg.plan.is_none() && !headless && std::io::stdin().is_terminal() {
             cfg.plan = Some(ask_plan()?);
         }
     } else if !env.join(".credentials.json").exists() {
         eprintln!("No shared login (aello login) — Claude will ask '{name}' to log in.");
     }
     // Not on a headless run, whose output is read by a program.
-    if prompt.is_none() {
+    if !headless {
         if let Some(v) = update::newer() {
             eprintln!("aello {v} is out (this is {}): aello update", env!("CARGO_PKG_VERSION"));
         }
@@ -553,6 +672,7 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
     launch::launch(&launch::Launch {
         env: &env,
         name: &bp.name,
+        effort: &bp.effort,
         token: token.as_deref(),
         plan: cfg.plan,
         contextdb: &cfg.contextdb_dir(),
@@ -563,12 +683,14 @@ pub fn run(name: &str, resume: launch::Resume, prompt: Option<&str>, extra: &[St
 }
 
 fn init() -> Result<()> {
-    if config::load()?.oauth_token.is_none() {
-        login()?;
-    }
     let cfg = config::load()?;
+    // Before login: a token is not needed to say that a blueprint is already there,
+    // and a cancelled login must not go on to save a blueprint.
     if !cfg.blueprints.is_empty() {
         println!("{} blueprint(s) already exist. Launch one with: aello run <name>", cfg.blueprints.len());
+        return Ok(());
+    }
+    if cfg.oauth_token.is_none() && !login()? {
         return Ok(());
     }
     println!("\nFirst blueprint:");
@@ -671,12 +793,18 @@ fn mirror() -> Result<()> {
         Some(bp) => Instance::of(bp),
         None => inst,
     };
+    if inst.role == Role::Standalone {
+        bail!("'{}' is standalone and keeps no mirror — only maintainer, contributor and local blueprints do", inst.name);
+    }
     let project = env.parent().context("env dir has no parent")?;
     if let (Some(root), Some(owner)) = (&inst.mirror_root, place::mirror_owner_elsewhere(project, &inst.name, inst.mirror_root.as_deref())) {
         bail!("{}", place::no_mirror_here(&inst.name, root, &owner));
     }
+    // A no-state env takes nothing at adopt; its /sync must not read the absent
+    // root note as "stale" and delete another desk's unconsumed handoff.
+    let had_state = place::has_mirror_state(&env);
     place::adopt_mirror(project, &env, &inst.name, inst.mirror_root.as_deref(), false)?;
-    place::mirror(project, &env, &inst, true, inst.mirror_root.as_deref(), true)?;
+    place::mirror(project, &env, &inst, true, inst.mirror_root.as_deref(), true, had_state)?;
     println!("Mirrored {} to {}", inst.name, place::mirror_dir(project, &inst.name, inst.mirror_root.as_deref()).display());
     Ok(())
 }
@@ -760,6 +888,13 @@ fn restore(name: &str, project: Option<PathBuf>) -> Result<()> {
     // A moved project is still the owner it was: the move is followed before the owner is asked.
     if env.is_dir() {
         place::follow_move(&env, &project, &bp.name)?;
+    }
+    if !env.is_dir() {
+        bail!(
+            "no env dir at {} — run `aello run {}` in that project first (a fresh clone uses `aello pull`)",
+            env.display(),
+            bp.name
+        );
     }
     if let (Some(root), Some(owner)) = (&bp.mirror_root, place::mirror_owner_elsewhere(&project, &bp.name, bp.mirror_root.as_deref())) {
         bail!("{}", place::no_mirror_here(&bp.name, root, &owner));

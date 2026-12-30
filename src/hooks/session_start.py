@@ -31,11 +31,22 @@ This is the aello environment `{agent}`; its config dir is `{env_dir}`.
 
 inbox = os.path.join(root, f"{agent}.NOTE.md")
 try:
+    mtime = os.stat(inbox).st_mtime
     with open(inbox, encoding="utf-8") as f:
         senders = [l[8:].split(" — ")[0].strip() for l in f if l.startswith("## from ")]
-    n = len(senders) or 1
-    who = ", ".join(dict.fromkeys(senders)) or "unknown"
-    parts.append(f"## Unread notes\n\n{n} note{'s' if n != 1 else ''} waiting in `{agent}.NOTE.md` from {who}. In your first reply, run the note-read skill and handle them alongside the user's message; don't wait to be asked.")
+    senders = [s for s in senders if s]
+    # What was just announced counts as seen, so the first prompt does not announce
+    # the same notes again; a later append still has a newer mtime.
+    try:
+        with open(os.path.join(env_dir, ".notes-seen"), "w") as f:
+            f.write(str(mtime))
+    except OSError:
+        pass
+    # An empty or heading-less file is not a note (a partial write, say).
+    if senders:
+        n = len(senders)
+        who = ", ".join(dict.fromkeys(senders))
+        parts.append(f"## Unread notes\n\n{n} note{'s' if n != 1 else ''} waiting in `{agent}.NOTE.md` from {who}. In your first reply, run the note-read skill and handle them alongside the user's message; don't wait to be asked.")
 except Exception:
     pass
 
@@ -61,7 +72,9 @@ except Exception:
 handoff = os.path.join(root, f"{agent}.HANDOFF.md")
 taken = f"{handoff}.taken-{os.getpid()}"
 try:
-    if os.environ.get("AELLO_HEADLESS"):
+    if os.path.islink(handoff):
+        pass  # a linked resume note is not ours to read or consume
+    elif os.environ.get("AELLO_HEADLESS"):
         pass  # `aello run -p`: the note waits for the next interactive start
     elif data.get("source") in ("resume", "compact"):
         if os.path.exists(handoff):

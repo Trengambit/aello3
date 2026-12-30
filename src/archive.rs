@@ -15,6 +15,7 @@
 use crate::config::{self, Blueprint, MirrorBlueprint};
 use crate::{notes, place, util};
 use anyhow::{bail, Context, Result};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub fn dir() -> Result<PathBuf> {
@@ -40,6 +41,8 @@ fn origin_value(dest: &Path, key: &str) -> Option<String> {
 /// `aello archive` with no name: one line per archived env.
 pub fn list() -> Result<()> {
     let root = dir()?;
+    // Not println!: it panics when the reader (`| head`) has gone; a bad pipe is `main`'s exit 0.
+    let mut out = std::io::stdout().lock();
     let mut rows: Vec<(String, String, String)> = std::fs::read_dir(&root)
         .into_iter()
         .flatten()
@@ -52,15 +55,15 @@ pub fn list() -> Result<()> {
         })
         .collect();
     if rows.is_empty() {
-        println!("Nothing archived in {}.", root.display());
+        writeln!(out, "Nothing archived in {}.", root.display())?;
         return Ok(());
     }
     rows.sort();
     let w = rows.iter().map(|r| r.0.len()).max().unwrap_or(0);
     for (name, retired, project) in rows {
-        println!("{name:<w$}  retired {retired:<10}  {project}");
+        writeln!(out, "{name:<w$}  retired {retired:<10}  {project}")?;
     }
-    println!("\nIn {}. Bring one back with: aello unarchive <name> [--project DIR]", root.display());
+    writeln!(out, "\nIn {}. Bring one back with: aello unarchive <name> [--project DIR]", root.display())?;
     Ok(())
 }
 
@@ -89,6 +92,17 @@ pub fn archive(name: &str, project: Option<PathBuf>, yes: bool) -> Result<()> {
     if !yes && !util::confirm(&format!("Archive '{}'{what} to {}?", bp.name, dest.display())) {
         println!("Cancelled.");
         return Ok(());
+    }
+    // Refuse before anything moves when the mirror that would be copied cannot be read
+    // as a directory: a stray file or a link here used to fail after the env had moved.
+    if let Some(p) = &project {
+        let mirror = place::mirror_dir(p, &bp.name, bp.mirror_root.as_deref());
+        if place::is_link(&mirror) {
+            bail!("{} is a symlink — aello does not copy through it; remove it first", mirror.display());
+        }
+        if mirror.exists() && !mirror.is_dir() {
+            bail!("{} is not a directory — fix or remove it before archiving", mirror.display());
+        }
     }
 
     std::fs::create_dir_all(&dest)?;
@@ -206,6 +220,25 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
     if env.exists() {
         bail!("{} exists — move it away before unarchiving into it", env.display());
     }
+    // Preflight the mirror destinations before the env dir moves: a regular file or a
+    // link at claude-internal / the mirror would otherwise fail after the move and
+    // leave the env in the project with no blueprint.
+    let mirror = place::mirror_dir(&project, &name, bp.mirror_root.as_deref());
+    if bp.mirror_root.is_none() {
+        let claude_internal = project.join("claude-internal");
+        if place::is_link(&claude_internal) || place::is_link(&claude_internal.join(&name)) {
+            bail!("{} is a symlink — aello does not write a mirror through it; remove it first", claude_internal.display());
+        }
+        if claude_internal.exists() && !claude_internal.is_dir() {
+            bail!("{} is not a directory — fix or remove it before unarchiving", claude_internal.display());
+        }
+    }
+    if place::is_link(&mirror) {
+        bail!("{} is a symlink — aello does not write a mirror through it; remove it first", mirror.display());
+    }
+    if mirror.exists() && !mirror.is_dir() {
+        bail!("{} is not a directory — fix or remove it before unarchiving", mirror.display());
+    }
     // Where it left, when that is another folder than this one: still there, it is another
     // project; gone, the project moved here.
     let same = |p: &Path| p == project || p.canonicalize().ok().zip(project.canonicalize().ok()).is_some_and(|(a, b)| a == b);
@@ -216,7 +249,6 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
         config::move_tree(&dest.join("env"), &env)?;
         println!("Moved env/ to {}", env.display());
     }
-    let mirror = place::mirror_dir(&project, &name, bp.mirror_root.as_deref());
     if dest.join("mirror").exists() {
         // Another project's own in-project mirror is not this env's. Any other mirror found there is the
         // one `archive` left in place (an outside mirror, or one a moved project took along): the same or newer.
@@ -225,6 +257,13 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
             std::fs::remove_dir_all(dest.join("mirror"))?;
         } else if mirror.exists() {
             println!("Kept the archived mirror: {} already holds a mirror for '{name}'.", project.display());
+        } else if anothers {
+            // The archive's copy is the origin project's own mirror, and that project still stands:
+            // it is not this env's to take to another project. Keep the copy in the archive.
+            println!(
+                "Kept the archived mirror: it is {}'s own, and the copy stays in the archive.",
+                came_from.as_deref().unwrap_or(project.as_path()).display()
+            );
         } else {
             config::move_tree(&dest.join("mirror"), &mirror)?;
             println!("Moved mirror/ to {}", mirror.display());
@@ -264,7 +303,7 @@ pub fn unarchive(name: &str, project: Option<PathBuf>) -> Result<()> {
     let _ = std::fs::remove_file(dest.join("blueprint.toml"));
     let _ = std::fs::remove_file(dest.join("ORIGIN"));
     if std::fs::remove_dir(&dest).is_err() {
-        println!("Left {}: what is still in it already existed at the destination.", dest.display());
+        println!("Left {}: what is still in it did not move (already at the destination, or another project's mirror).", dest.display());
     }
     println!("Unarchived '{name}' into {}. aello run {name} there starts it.", project.display());
     Ok(())

@@ -27,10 +27,18 @@ pub struct Launch<'a> {
     pub name: &'a str,
     pub token: Option<&'a str>,
     pub plan: Option<Plan>,
+    pub effort: &'a str,
     pub contextdb: &'a Path,
     pub resume: Resume,
     pub prompt: Option<&'a str>,
     pub extra: &'a [String],
+}
+
+/// Whether this launch is a one-shot (`-p`) run. aello's own prompt and claude's
+/// own `-p`/`--print` after `--` both count: the resume note, the mirror report,
+/// the plan question and the update notice all wait for an interactive start.
+pub fn headless(prompt: Option<&str>, extra: &[String]) -> bool {
+    prompt.is_some() || extra.iter().any(|a| a == "-p" || a == "--print")
 }
 
 /// npm installs Claude Code as `claude.cmd` on Windows, which Command can't see.
@@ -58,7 +66,7 @@ pub fn command(l: &Launch) -> Command {
     c.env("AELLO_CONTEXTDB", l.contextdb);
     // session-start.py leaves the resume note for the next interactive start.
     // `aello run x -- -p ...` is headless as well.
-    if l.prompt.is_some() || l.extra.iter().any(|a| a == "-p" || a == "--print") {
+    if headless(l.prompt, l.extra) {
         c.env("AELLO_HEADLESS", "1");
     } else {
         c.env_remove("AELLO_HEADLESS");
@@ -103,6 +111,12 @@ pub fn command(l: &Launch) -> Command {
     }
     // Readable thinking summaries in the transcript (default is empty blocks).
     c.args(["--thinking-display", "summarized"]);
+    // Claude Code ignores a top-level `effortLevel` in user settings for Opus 5.5,
+    // Sonnet 5.5, Haiku 5.5, Fable 5.2 and newer, and never accepts `max` there;
+    // `--effort` applies to the session and accepts every level, including max.
+    // (An env CLAUDE_CODE_EFFORT_LEVEL would outrank a skill's own effort, so
+    // the flag, not the variable, is what keeps /sync and /handoff at high.)
+    c.args(["--effort", l.effort]);
     c.args(l.extra);
     c
 }
@@ -182,6 +196,7 @@ mod tests {
             name: "dev",
             token: Some("sk-ant-oat01-t"),
             plan: Some(Plan::Max),
+            effort: "high",
             contextdb: Path::new("/db"),
             resume: Resume::Latest,
             prompt: None,
@@ -197,13 +212,19 @@ mod tests {
         assert_eq!(get("CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS").as_deref(), Some("100000"));
         assert!(e.contains(&("ANTHROPIC_API_KEY".to_string(), None)));
         let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(args, ["--continue", "--thinking-display", "summarized", "--foo"]);
+        assert_eq!(args, ["--continue", "--thinking-display", "summarized", "--effort", "high", "--foo"]);
         // Headless by aello's own -p, or by claude's after `--`.
         assert!(e.contains(&("AELLO_HEADLESS".to_string(), None)));
         for (prompt, extra) in [(Some("hi"), vec![]), (None, vec!["--print".to_string(), "hi".to_string()]), (None, vec!["-p".to_string()])] {
             let e = envs(&command(&Launch { prompt, extra: &extra, resume: Resume::No, ..l }));
             assert!(e.contains(&("AELLO_HEADLESS".to_string(), Some("1".to_string()))), "{prompt:?} {extra:?}");
         }
+        // The blueprint's effort is a per-session flag, before anything after `--`.
+        let max = command(&Launch { effort: "max", prompt: Some("hi"), resume: Resume::No, extra: &["--model".into(), "sonnet".into()], ..l });
+        let args: Vec<_> = max.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(args, ["-p", "hi", "--thinking-display", "summarized", "--effort", "max", "--model", "sonnet"]);
+        assert!(headless(Some("hi"), &[]) && headless(None, &["-p".into()]) && headless(None, &["--print".into()]));
+        assert!(!headless(None, &[]) && !headless(None, &["--model".into(), "opus".into()]));
     }
 
     #[test]
@@ -213,6 +234,7 @@ mod tests {
             name: "x",
             token: None,
             plan: Some(Plan::Pro),
+            effort: "low",
             contextdb: Path::new("/db"),
             resume: Resume::No,
             prompt: None,

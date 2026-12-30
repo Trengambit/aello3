@@ -22,13 +22,14 @@ except Exception:
 tool = data.get("tool_name", "")
 inp = data.get("tool_input") or {}
 
-# `git`, then any global option before the subcommand: `-C <dir>` or `-c <key=value>`,
-# quoted anywhere, a long one (`--no-pager`, `--work-tree=.`), `-p` or `-P`.
-GIT = r"\bgit(?:\s+(?:-[Cc]\s*(?:[^\s\"';|&]|\"[^\"]*\"|'[^']*')+|--[\w-]+(?:=[^\s;|&]+)?|-[pP]\b))*\s+"
+# `git` (or `git.exe`), then any global option before the subcommand: `-C <dir>` or
+# `-c <key=value>`, quoted anywhere, a long one (`--no-pager`, `--work-tree=.` or
+# `--work-tree <dir>`), `-p` or `-P`.
+GIT = r"\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s*(?:[^\s\"';|&]|\"[^\"]*\"|'[^']*')+|--(?:work-tree|git-dir)\s+(?:[^\s\"';|&]+|\"[^\"]*\"|'[^']*')|--[\w-]+(?:=[^\s;|&]+)?|-[pP]\b))*\s+"
 
 # Setting core.hooksPath (any case) by `-c` or `git config`, or unsetting it. Reading it
 # and pointing it at `.githooks`, as aello's own note says to, pass.
-HOOKS_PATH = (GIT + r"-c\s*[\"']?(?i:core\.hookspath)\s*=|"
+HOOKS_PATH = (GIT + r"-c\s*[\"']?(?i:core\.hookspath)\s*=(?![\"']?\.githooks/?[\"']?(?:\s|$|[;|&)]))|"
               + GIT + r"config\b[^\n;|&]*\s(?:--unset(?:-all)?|unset)\s[^\n;|&]*(?i:\bcore\.hookspath\b)|"
               + GIT + r"config\b[^\n;|&]*(?i:\bcore\.hookspath)\s+(?![\"']?\.githooks/?[\"']?(?:\s|$|[;|&)]))(?!\d*[<>])[^\s;|&)<>-]")
 
@@ -38,7 +39,7 @@ HOOKS_PATH = (GIT + r"-c\s*[\"']?(?i:core\.hookspath)\s*=|"
 PS_START = r"(?:^|[;|&({\n\"']|\b(?:pwsh|powershell)(?:\.exe)?(?:\s+-\w+)*\s|\bcmd(?:\.exe)?\s+/{1,2}[cCkK]\s)\s*"
 
 BASH_RULES = [
-    (GIT + r"add\b[^\n;|&]*(\s-[a-zA-Z]*[Au][a-zA-Z]*(?![\w.-])|\s--all\b|\s--update\b|\s\.(\s|$|[;|&)]))", "stage by explicit path, never `git add -A`, `-u` or `.`"),
+    (GIT + r"add\b[^\n;|&]*(\s-[a-zA-Z]*[Au][a-zA-Z]*(?![\w.-])|\s--all\b|\s--update\b|\s\.(\s|$|[;|&)])|\s[\"']?(?:\./|:/)[\"']?(?=\s|$|[;|&)]))", "stage by explicit path, never `git add -A`, `-u`, `.`, `./` or `:/`"),
     (GIT + r"commit\b[^\n;|&]*(\s-a\b|\s-am\b|\s-qam\b|\s-[a-zA-Z]*a[a-zA-Z]*m?\b.*|\s--all\b)", "commit staged paths only, never `git commit -a`"),
     # `-n` alone or after commit's boolean shorts; a `$(...)` on the line is skipped whole.
     (r"\s--no-verify\b|" + GIT + r"commit\b(?:[^\n;|&()]|\([^()\n]*\))*\s-[apioqvsez]*n[a-zA-Z]*\b|" + HOOKS_PATH, "never `--no-verify`, `-n`, or setting or unsetting `core.hooksPath` (`.githooks` aside): a blocked commit means the pre-commit hook found key material"),
@@ -50,10 +51,108 @@ BASH_RULES = [
     (r"\brm(?!(?:\s+-[\w-]+)*\s+--cached(?:\s|$))(?:\s+-[\w-]+)*?\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s)[^\n;|&]*\.claude-env-|" + PS_START + r"(?i:(?:Remove-Item|ri|del|erase|rd|rmdir)(?=[^\n;|&]*\s-r\w*)\s[^\n;|&]*\.claude-env-)", "never delete an env dir; `aello remove` or the user does that"),
 ]
 
-# config.toml in aello's config dir on Linux, macOS and Windows, or that dir itself.
-CONFIG_PATH = r"[\\/]aello([\\/]+config)?([\\/]+config\.toml)?$"
 CONFIG_REASON = ("never open aello's config.toml, it holds the shared token; `aello config` shows it "
                  "with the token hidden and `aello config <key> <value>` sets a key")
+
+
+def _slash(p):
+    return p.replace("\\", "/")
+
+
+def _norm_path(p):
+    """A path compared the way the filesystem takes it: slashes, `~`, `.` and `..`."""
+    p = _slash(p)
+    if p == "~" or p.startswith("~/"):
+        p = _slash(os.path.expanduser("~")).rstrip("/") + p[1:]
+    return posixpath.normpath(p) if p else p
+
+
+def _config_locations():
+    """Where aello's config lives on this machine: `AELLO_CONFIG_DIR` or the
+    platform default, as config.rs resolves it. Directories and their config.toml."""
+    cand = []
+    env = os.environ.get("AELLO_CONFIG_DIR", "").strip()
+    if env:
+        cand += [_norm_path(env), _norm_path(os.path.abspath(env))]
+    home = _slash(os.path.expanduser("~")).rstrip("/")
+    cand += [
+        home + "/.config/aello",  # Linux default (or XDG_CONFIG_HOME/aello below)
+        home + "/Library/Application Support/aello",  # macOS default
+        home + "/AppData/Roaming/aello/config",  # Windows default
+    ]
+    appdata = os.environ.get("APPDATA", "").strip()
+    if appdata:
+        cand.append(_norm_path(appdata) + "/aello/config")
+    xdg = os.environ.get("XDG_CONFIG_HOME", "").strip()
+    if xdg:
+        cand.append(_norm_path(xdg) + "/aello")
+    dirs = []
+    for d in cand:
+        d = d.rstrip("/") or "/"
+        if d not in dirs:
+            dirs.append(d)
+    files = []
+    for d in dirs:
+        for f in (d + "/config.toml", d + "/config/config.toml"):
+            if f not in files:
+                files.append(f)
+    return dirs, files
+
+
+# The platform layouts by shape, independent of this machine's home: the guard also
+# sees paths spelled for another OS (tests, a symlinked home), and these are the
+# only `aello` places that are config. A checkout named `aello` is not one.
+DEFAULT_CONFIG_DIR = re.compile(
+    r"(?:^|/)(?:\.config/aello|Library/Application Support/aello|AppData/Roaming/aello(?:/config)?)(?:/config(?:\.toml)?)?$", re.I
+)
+DEFAULT_CONFIG_PARENT = re.compile(r"(?:^|/)(?:\.config|Library/Application Support|AppData/Roaming|AppData)/?$", re.I)
+
+# A shell command that names a config location, e.g. `$env:APPDATA\aello\config\config.toml`
+# or `~/.config/aello`.
+BASH_CONFIG_DIR = re.compile(
+    r"(?:(?:^|[\\/])\.config[\\/]+aello|Library[\\/]+Application Support[\\/]+aello|AppData[\\/]+Roaming[\\/]+aello|"
+    r"(?:\$env:APPDATA|%APPDATA%|\$APPDATA|\$\{APPDATA\})[\\/]+aello)(?![\w.-])",
+    re.I,
+)
+
+
+def _same(a, b):
+    return a.lower() == b.lower() if os.name == "nt" else a == b
+
+
+def _is_config_path(raw, tool):
+    """True for the config.toml, its config dir, or (for Grep) a directory holding it."""
+    p = _norm_path((raw or "").rstrip("/\\"))
+    if not p or p == ".":
+        return False
+    dirs, files = _config_locations()
+    if any(_same(p, t) for t in dirs + files):
+        return True
+    if DEFAULT_CONFIG_DIR.search(p):
+        return True
+    if tool == "Grep":
+        for t in dirs + files:
+            if _same(t, p) or (t.lower().startswith(p.lower().rstrip("/") + "/") if os.name == "nt" else t.startswith(p.rstrip("/") + "/")):
+                return True
+        if DEFAULT_CONFIG_PARENT.search(p):
+            return True
+    return False
+
+
+def _command_touches_config(cmd):
+    norm = _slash(cmd)
+    dirs, files = _config_locations()
+    home = _slash(os.path.expanduser("~")).rstrip("/")
+    for loc in dirs + files:
+        variants = {loc}
+        if loc.startswith(home + "/"):
+            rest = loc[len(home):]
+            variants |= {"~" + rest, "$HOME" + rest, "${HOME}" + rest}
+        for v in variants:
+            if v and ((v.lower() in norm.lower()) if os.name == "nt" else (v in norm)):
+                return True
+    return bool(BASH_CONFIG_DIR.search(norm))
+
 
 # The body of a quoted heredoc fed to `aello note` is the note's text: it is
 # neither run nor expanded, so naming a guarded file there is not opening it.
@@ -68,9 +167,9 @@ reason = None
 cmd = inp.get("command") or ""
 if tool == "Bash":
     cmd = NOTE_BODY.sub(lambda m: m.group(1) + m.group(4), cmd)
-if tool in ("Read", "Grep", "Write", "Edit") and re.search(CONFIG_PATH, (inp.get("file_path") or inp.get("path") or "").rstrip("/\\")):
+if tool in ("Read", "Grep", "Write", "Edit") and _is_config_path(inp.get("file_path") or inp.get("path") or "", tool):
     reason = CONFIG_REASON
-elif tool in ("Bash", "PowerShell") and "config.toml" in cmd and re.search(r"[\\/]aello(?![\w.-])", cmd):
+elif tool in ("Bash", "PowerShell") and _command_touches_config(cmd):
     reason = CONFIG_REASON
 elif tool in ("Bash", "PowerShell"):
     cmd = MESSAGE.sub(r"\1''", cmd)
