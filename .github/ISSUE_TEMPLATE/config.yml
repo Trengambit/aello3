@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Read the guide
+    url: https://github.com/Trengambit/aello3/blob/main/docs/guide.md
+    about: A day with two envs in one repo, from aello add to the next morning.
+  - name: Feature site and command reference
+    url: https://aello.8thfloorhq.com/
+    about: Every command, role, hook and sync step, with the full guide.
+  - name: Check existing issues
+    url: https://github.com/Trengambit/aello3/issues
+    about: Search existing bugs and requests before filing a new one.
+  - name: Report a security vulnerability
+    url: https://github.com/Trengambit/aello3/security/advisories/new
+    about: Report security issues privately through GitHub — do not open a public issue.

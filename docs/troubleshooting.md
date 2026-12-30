@@ -338,7 +338,8 @@ leave `Cargo.lock` one behind.
 
 - `aello list` and `aello plan`: what config.toml holds.
 - `<config dir>/placements.json`: where each blueprint has been run.
-- `<config dir>/notes.jsonl`: every note delivered.
+- `<config dir>/notes.jsonl`: every local inbox note delivered (a routed note
+  is not logged on the sending side).
 - `<contextdb>/<project>/<env>/`: every session's transcript, with an `_end.jsonl`
   record naming the reason it ended and whether the archive verified.
   `<project>` is the folder's name, not its path: two projects with the same

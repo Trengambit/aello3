@@ -1,0 +1,79 @@
+name: Feature request
+description: Suggest a focused improvement or new capability for aello.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for suggesting an improvement.
+
+        Use this form for focused ideas. Report bugs with the bug report form, and report security problems privately via [SECURITY.md](https://github.com/Trengambit/aello3/blob/main/SECURITY.md) — not in a public issue.
+
+        aello is an early release (0.3) and has no roadmap. A clear problem is more useful than a large design; say what you are trying to do.
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and this is not already proposed.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of aello would this change?
+      options:
+        - Blueprint and config
+        - Running envs
+        - Roles and scaffold
+        - Handoff, sync and mirror
+        - Notes and inbox
+        - Pull, restore and a second desk
+        - Archive, search and prune
+        - TUI
+        - Status line
+        - Install, update and release
+        - Docs or the feature site
+        - Other / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or opportunity
+      description: What are you trying to do, and what gets in the way today? Describe the need before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What would you like to happen? Rough ideas are welcome; a full design is not needed.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives or workarounds considered (optional)
+      description: Other approaches, existing tools or ways you work around this today.
+  - type: textarea
+    id: compatibility
+    attributes:
+      label: Scope and compatibility
+      description: Would this change config keys, the env dir or mirror layout, hook or skill names, the CLI surface, the 0.2 compatibility contract in CLAUDE.md, or existing blueprints and repos? Would it add a dependency or change documented behaviour?
+      placeholder: e.g. new flag only, no stored-format change; or changes the mirror layout and needs a migration
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context (optional)
+      description: Mockups, links or examples that help explain the idea. Do not include secrets or personal data.
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be willing to help implement or test this.
+          required: false

@@ -111,8 +111,9 @@ A relative `--project` is made absolute before anything records it.
   in your home dir: its role (<role>) scaffolds a project ...`; a standalone
   one runs there. In a git repo or a subdirectory of one, an env dir the repo
   has committed is refused (`<dir> is committed in this repo — aello only uses
-  env dirs it created ...`), and so is a symlinked `<name>.HANDOFF.md`,
-  `claude-internal/`, mirror dir, file in the mirror or its `memory/`,
+  env dirs it created ...`), and, for a role that keeps a mirror, so is a
+  symlinked `<name>.HANDOFF.md`; likewise `claude-internal/`, mirror dir, file
+  in the mirror or its `memory/`,
   `skills/` or `commands/`, and a symlinked `.gitignore`, `.gitattributes`,
   hook in `.githooks`, `.github` or `.github/workflows` that aello would have
   to write through (`<path> is a

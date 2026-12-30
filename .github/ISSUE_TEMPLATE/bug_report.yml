@@ -1,0 +1,122 @@
+name: Bug report
+description: Something is broken or behaves differently than documented.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug in aello.
+
+        **Do not include secrets or personal data.** Never paste a real `config.toml`, an `oauth_token`, an `sk-ant-…` token, a transcript, a mirror, `.env` files, or logs with tokens, private home paths or other people's data. Redact before posting.
+
+        For a security problem, do not open a public issue: follow [SECURITY.md](https://github.com/Trengambit/aello3/blob/main/SECURITY.md) and report privately through GitHub.
+
+        aello is an early release (0.3); `aello --version` tells the maintainer exactly what you ran.
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before you file
+      options:
+        - label: I searched existing issues and this is not already reported.
+          required: true
+        - label: I reproduced this on the latest release (`aello --version`) or on the latest `main`.
+          required: true
+        - label: I removed tokens, private paths, real config contents and other personal data.
+          required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of aello is affected?
+      options:
+        - Blueprint — add, edit, list, remove, persona
+        - aello run and launching Claude Code
+        - Roles and the project scaffold
+        - /handoff, /sync or the mirror
+        - aello pull, restore or a second desk
+        - Notes and inbox — /note, /note-read, aello note
+        - Archive, search or prune
+        - TUI
+        - Status line
+        - Install or update
+        - Docs or the feature site
+        - Other / not sure
+    validations:
+      required: true
+  - type: input
+    id: aello_version
+    attributes:
+      label: aello version
+      description: Paste the output of `aello --version`.
+      placeholder: "aello 0.3.42"
+    validations:
+      required: true
+  - type: dropdown
+    id: install_method
+    attributes:
+      label: How did you install aello?
+      options:
+        - "install.sh (curl ... | sh)"
+        - PowerShell download (curl.exe)
+        - cargo install --git
+        - aello update
+        - Built from source (cargo build)
+        - Not sure / other
+    validations:
+      required: true
+  - type: input
+    id: claude_version
+    attributes:
+      label: Claude Code version
+      description: Paste `claude --version` (or write "not involved" if no Claude Code session was launched). Do not include a token.
+      placeholder: e.g. a Claude Code version string, or not involved
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: OS, shell, terminal and Python
+      description: OS and version, architecture, shell and terminal; Python version (`python3 --version`, or `python --version` on Windows) if hooks are involved. For TUI problems, say whether it is tmux and what the terminal size is.
+      placeholder: |
+        e.g. Ubuntu 24.04, x86_64, bash, tmux 3.4, Python 3.12
+        or: Windows 11, PowerShell 7 / Git Bash, Windows Terminal, Python 3.12
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest sequence that reliably triggers the bug. Include the exact commands, whether the project is a git repo, whether an env already existed, and the role of the blueprint if relevant.
+      placeholder: |
+        1. ...
+        2. ...
+        3. See ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+      description: What should have happened? Link the README, guide or reference line if one is contradicted.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+      description: What happened instead? Include the exact error message or exit code if there is one.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or a terminal capture (optional)
+      description: Paste relevant log lines or attach screenshots after submitting. Redact tokens, private paths, real config or transcripts, and other personal data; label demo or sample data and seeded session titles.
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution
+      options:
+        - label: I would be willing to help test a fix or open a PR.
+          required: false

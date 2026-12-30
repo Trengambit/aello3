@@ -2,6 +2,26 @@
 
 ## [Unreleased]
 
+- README: a new front door — logo, badges, real TUI and CLI captures, the
+  six-stop loop diagram, a day with two envs end to end, the four roles, the
+  mirror and another desk, requirements and install, the trust boundary,
+  development, and how a release is delivered.
+- Community files: CONTRIBUTING, SECURITY, CODE_OF_CONDUCT, bug-report and
+  feature-request forms and a pull-request template; GitHub private
+  vulnerability reporting is enabled.
+- Docs: `/handoff` is consumed by the next fresh interactive session (a resume,
+  compact or headless run keeps it); only local inbox deliveries are logged in
+  `notes.jsonl`; a symlinked resume note is refused for a role that keeps a
+  mirror; the run synopsis names `--prompt` beside `-p`.
+- Site: the feature site is rebuilt as a working drawing of one repo —
+  aello.8thfloorhq.com, source in Trengambit/aello-site — and follows the
+  released version.
+
+## [0.3.42] — 2026-12-15
+
+- `aello run --prompt` is named beside `-p` in the run synopsis
+  (`docs/reference.md`).
+
 ## [0.3.41] — 2026-12-14
 
 - A resume note is no longer replaced or removed after a branch switch. 0.3.40
