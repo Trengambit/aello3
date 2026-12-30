@@ -469,7 +469,7 @@ aello run coder
 ```
 
 1. **`aello init`** — with no blueprints and no shared login, runs `claude setup-token`, asks your plan and asks for a first blueprint: name, model, persona and role (defaults `coder`, `opus`, the `coder` persona, `maintainer`; effort is always `high`). With blueprints already present it prints a message and exits before any login; a token already saved skips login and plan. A cancelled login stops `init` without saving a blueprint. `aello login` and `aello plan` redo the two halves.
-2. **`cd ~/my-project`** — for a new project, run `git init` first; aello never does. Run aello from the repo root so git hooks and `.github/` are seeded there when the role owns them.
+2. **`cd ~/my-project`** — for a new project, run `git init` first if you will use a role that syncs; aello never does. A standalone env needs no git, and a run inside a git repo needs git to check the env dir is not committed. Run aello from the repo root so git hooks and `.github/` are seeded there when the role owns them.
 3. **`aello run coder`** — places `.claude-env-coder/`, writes the role's scaffold and launches Claude Code. Run it from a terminal.
 4. **Work.** End the shift with `/handoff`, then `/sync`. On another desk, `aello pull`, then `aello run coder`.
 
@@ -567,12 +567,12 @@ aello calls envs isolated. That means isolated config, not contained code. Read 
 
 aello releases itself from `main`. This is the delivery pipeline.
 
-1. **Every push and pull request.** `.github/workflows/ci.yml` runs `cargo test` on `ubuntu-latest` and `windows-latest` (and can be dispatched by hand). That is aello's CI: `cargo test` only — no clippy, no audit job. The `ci.yml` that aello seeds into *your* project is stack-agnostic and does add audits; it is a scaffold, not aello's own CI.
+1. **Every push and pull request.** `.github/workflows/ci.yml` runs `cargo test` on `ubuntu-latest` and `windows-latest`, plus `cargo clippy --all-targets -- -D warnings` and `cargo audit` on Linux (and can be dispatched by hand). The `ci.yml` that aello seeds into *your* project is a different, stack-agnostic scaffold with its own test and audit steps.
 2. **Every push to `main`.** `.github/workflows/version.yml` first runs the same two `cargo test` jobs. If they pass, the `bump` job uses `VERSION` as set when it has no tag yet, and otherwise bumps the patch. (Minor and major are bumped by hand in `VERSION`.) It writes the version into `Cargo.toml` and `Cargo.lock`; when `[Unreleased]` has `- ` entries, it heads them with `## [X.Y.Z] — <date>` and moves them under it; commits `release: vX.Y.Z [skip ci]` back to `main`; and opens or reuses a draft release with that version's CHANGELOG entries and a build line. One release run at a time.
 3. **Build.** From that commit, four targets: `aello-x86_64-linux` (static musl), `aello-x86_64-windows.exe`, `aello-aarch64-macos` and `aello-x86_64-macos`.
 4. **Publish.** The release job downloads the four binaries, writes `SHA256SUMS`, uploads it, and marks `vX.Y.Z` published and **Latest**. `install.sh` and `aello update` read the release GitHub marks Latest; there is no rolling `latest` release.
 5. **After the run.** The release commit is on `main`; pull it (`git pull --ff-only`) before you build or read `VERSION`. Until then, `VERSION`, `Cargo.toml`, `Cargo.lock` and `aello --version` report the previous version. The released version is `VERSION` after that pull.
-6. **Docs-only pushes still release.** A documentation change runs the same tests, bumps the patch, rebuilds all four binaries and publishes, marked Latest. This README is carried by a documentation-only release; the captures remain aello 0.3.42, and no application code changed. When `[Unreleased]` has no entries, the release notes are just the build line.
+6. **Docs-only pushes still release.** A documentation change runs the same tests, bumps the patch, rebuilds all four binaries and publishes, marked Latest. When `[Unreleased]` has no entries, the release notes are just the build line. (v0.3.43 was such a release; the TUI and site captures remain aello 0.3.42.)
 7. **Update.** `aello update` (or `u` in the TUI) takes the Latest release. Interactive runs check for a newer release at most once a day, with a three-second timeout; offline, nothing is said. A headless run never checks, and never asks the plan question.
 
 The feature site is a separate public repo and a separate release: `Trengambit/aello-site` is updated after aello's release and deployed by its own GitHub Pages workflow.
@@ -587,11 +587,11 @@ Requirements: Rust (edition 2021) and Python 3.9 or newer on `PATH` for the hook
 cargo build
 cargo test
 cargo clippy --all-targets -- -D warnings
-cargo audit                    # if cargo-audit is installed; not part of aello's CI
+cargo audit                    # part of aello's ci.yml; install cargo-audit locally
 target/debug/aello --help
 ```
 
-`cargo test` is the same command CI runs on Linux and Windows. The suite covers placement, settings migration, the hooks under Python and `sh`, the git hooks, mirror and restore round trips, note routing, and the CLI commands — including `aello run` with a stub `claude`, so no real Claude Code session is needed. `cargo audit` is not in aello's own CI; run it locally if you have `cargo-audit`. macOS is not in CI: the macOS binaries are built by the release workflow and have not been run by anyone; the `install.sh` macOS path uses portable `mktemp` templates, but the macOS binaries themselves remain unrun.
+`cargo test` is the same command CI runs on Linux and Windows. The suite covers placement, settings migration, the hooks under Python and `sh`, the git hooks, mirror and restore round trips, note routing, and the CLI commands — including `aello run` with a stub `claude`, so no real Claude Code session is needed. On Linux, `ci.yml` also runs `cargo clippy --all-targets -- -D warnings` and `cargo audit` (the release workflow's test gate runs only `cargo test` on both OSes); run all three locally if you have `cargo-audit`. macOS is not in CI: the macOS binaries are built by the release workflow and have not been run by anyone; the `install.sh` macOS path uses portable `mktemp` templates, but the macOS binaries themselves remain unrun.
 
 Use `target/debug/aello` while developing: `aello update` installs only published releases, not your working tree. Run the suite on Windows too for path, CRLF and `python`/`python3` changes; CI does.
 

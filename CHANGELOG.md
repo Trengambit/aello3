@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Docs: corrected what aello's own CI runs. `ci.yml` runs `cargo test` on Linux
+  and Windows plus `cargo clippy --all-targets -- -D warnings` and `cargo
+  audit` on Linux; the release workflow's gate runs only `cargo test`. README,
+  CONTRIBUTING and SECURITY said there was no lint/audit job. Also qualified the
+  README quick start's `git init` advice for roles that do not sync.
+
 ## [0.3.44] — 2026-12-30
 
 - Blueprint effort now reaches Claude: `aello run` passes `--effort <level>` and

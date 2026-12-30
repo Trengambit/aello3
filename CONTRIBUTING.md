@@ -80,7 +80,7 @@ for the tests that exercise git hooks and mirrors.
 cargo build
 cargo test
 cargo clippy --all-targets -- -D warnings
-cargo audit                    # optional; not part of aello's own CI
+cargo audit                    # part of aello's ci.yml; install cargo-audit locally
 target/debug/aello --help
 ```
 
@@ -97,11 +97,11 @@ target/debug/aello --help
   and have not been run by anyone. A report that only reproduces on macOS is
   welcome, but CI cannot confirm it.
 - **`cargo clippy --all-targets -- -D warnings`** is the lint gate expected of
-  changes. It is not run in aello's own CI; run it locally.
-- **`cargo audit`** is not part of aello's own CI either. Run it if you have
-  `cargo-audit` installed. (The `ci.yml` that aello seeds into users' projects
-  is a different workflow and does add audits; it is a scaffold, not aello's
-  CI.)
+  changes, and `ci.yml` runs it on Linux for every push and pull request.
+- **`cargo audit`** is also part of `ci.yml`, on Linux. The release gate in
+  `version.yml` runs only `cargo test` (Linux and Windows); run all three
+  locally, installing `cargo-audit` if needed. (The `ci.yml` that aello seeds
+  into users' projects is a different workflow and does its own audits.)
 - **`target/debug/aello`** is what you should run while developing. `aello
   update` installs only published releases, never your working tree.
 - **Tests:** add or update a test for behaviour you change. Unit tests sit

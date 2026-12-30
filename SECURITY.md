@@ -151,8 +151,9 @@ These are deliberate.
   are logged in `notes.jsonl`; a route that exits 0 has accepted the note, not
   proved the target read it. The security of a configured command and the
   remote machine is the user's responsibility.
-- **Dependencies and CI.** aello's own CI runs `cargo test` only; it does not
-  run `cargo clippy` or `cargo audit`. `Cargo.lock` pins the dependency set.
+- **Dependencies and CI.** aello's own `ci.yml` runs `cargo test` on Linux and
+  Windows, and `cargo clippy --all-targets -- -D warnings` and `cargo audit` on
+  Linux. (The release workflow's gate runs only `cargo test`.) `Cargo.lock` pins the dependency set.
   Report a vulnerable dependency to its maintainers; a report showing how
   aello's use of it is exploitable is welcome here. The `ci.yml` aello seeds
   into users' projects is a scaffold, not aello's CI.
