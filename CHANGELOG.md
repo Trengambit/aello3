@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.44] — 2026-12-30
+
 - Blueprint effort now reaches Claude: `aello run` passes `--effort <level>` and
   still writes `effortLevel` for older Claude Code. Current Claude Code ignores
   `effortLevel` in user settings for its current models and rejects `max`
