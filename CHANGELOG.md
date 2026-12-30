@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.3.43] — 2026-12-30
+
 - README: a new front door — logo, badges, real TUI and CLI captures, the
   six-stop loop diagram, a day with two envs end to end, the four roles, the
   mirror and another desk, requirements and install, the trust boundary,
